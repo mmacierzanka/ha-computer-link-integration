@@ -28,10 +28,12 @@
       "init": {
         "title": "Wybudzanie komputera",
         "data": {
-          "broadcast_address": "Adres rozgłoszeniowy"
+          "broadcast_address": "Adres rozgłoszeniowy",
+          "startup_time": "Czas uruchamiania komputera"
         },
         "data_description": {
-          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety.",
+          "startup_time": "Jak długo po wybudzeniu przełącznik pozostaje włączony, gdy komputer się uruchamia. Jeśli komputer w tym czasie się nie połączy, przełącznik wróci na wyłączony. Wpisz 0, aby zawsze pokazywać stan faktyczny."
         }
       }
     },

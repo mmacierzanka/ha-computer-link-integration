@@ -28,10 +28,12 @@
       "init": {
         "title": "Waking the computer",
         "data": {
-          "broadcast_address": "Broadcast address"
+          "broadcast_address": "Broadcast address",
+          "startup_time": "Computer startup time"
         },
         "data_description": {
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
+          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets.",
+          "startup_time": "How long the switch stays on after waking, while the computer is starting. If the computer doesn't connect in that time, the switch goes back to off. Enter 0 to always show the actual state."
         }
       }
     },

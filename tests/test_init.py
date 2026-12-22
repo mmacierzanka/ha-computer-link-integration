@@ -37,6 +37,7 @@ AT = "2026-12-22T20:15:30Z"
 UNKNOWN = ("unknown", "unknown", "unavailable", "unknown")
 ON = ("on", "on", "unavailable", "unknown")
 OFF = ("off", "off", "unavailable", "unknown")
+STARTING = ("on", "off", "unavailable", "unknown")
 COUNTDOWN = ("off", "on", "unknown", "2026-12-22T20:15:30+00:00")
 
 
@@ -85,7 +86,7 @@ async def test_hello(
     [device] = dr.async_entries_for_config_entry(dr.async_get(hass), loaded.entry_id)
     assert agent.hello == {
         "type": "hello",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "device_path": f"/config/devices/device/{device.id}",
     }
     assert _states(hass) == UNKNOWN
@@ -222,8 +223,8 @@ async def test_short_interruption(
     magic_packet.assert_called_once()
 
     await pass_time(hass, 8)
-    # The button shows when it was pressed.
-    assert _states(hass)[:2] == COUNTDOWN[:2]
+    # The computer was woken. The button shows when it was pressed.
+    assert _states(hass)[:2] == ("on", "on")
     # A connection without a status changes nothing.
     websocket = await agent.open()
     await websocket.close()
@@ -594,6 +595,115 @@ async def test_wake_failed(
     magic_packet.side_effect = OSError("Network is unreachable")
     with pytest.raises(HomeAssistantError, match="Network is unreachable"):
         await _act(hass, "on")
+    assert _states(hass) == UNKNOWN
+
+
+@pytest.mark.parametrize("action", ["on", "power"])
+async def test_startup(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, action: str
+) -> None:
+    """Only the switch is on until the startup time is over."""
+    await agent.connect()
+    await agent.bye("shutdown")
+    await _act(hass, action)
+    assert _states(hass) == STARTING
+    assert await _fails(_act(hass, "off")) == "not_connected"
+    await pass_time(hass, 58)
+    assert _states(hass) == STARTING
+    await pass_time(hass, 61)
+    assert _states(hass) == OFF
+
+
+@pytest.mark.parametrize(("at", "states"), [(None, ON), (AT, COUNTDOWN)])
+async def test_connected_during_startup(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    at: str | None,
+    states: tuple[str, ...],
+) -> None:
+    """The first status ends the startup time."""
+    await _act(hass, "on")
+    await agent.open()
+    assert hass.states.get(SWITCH).state == "on"
+    await agent.status(at=at)
+    assert _states(hass) == states
+    await agent.bye("shutdown")
+    assert _states(hass) == OFF
+
+
+async def test_woken_again_during_startup(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """Another packet starts the time again."""
+    await agent.connect()
+    await agent.bye("shutdown")
+    # A shorter first time tells the two timers apart.
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 20})
+    await _act(hass, "on")
+    hass.config_entries.async_update_entry(loaded, options={})
+    await _act(hass, "on")
+    assert magic_packet.call_count == 2
+    await pass_time(hass, 58)
+    assert _states(hass) == STARTING
+    await pass_time(hass, 61)
+    assert _states(hass) == OFF
+
+
+async def test_startup_time_from_options(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The next packet uses the new time, 0 turns it off."""
+    await agent.connect()
+    await agent.bye("shutdown")
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 300})
+    await _act(hass, "on")
+    await pass_time(hass, 298)
+    assert _states(hass) == STARTING
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 0})
+    await _act(hass, "on")
+    assert _states(hass) == OFF
+
+
+@pytest.mark.parametrize("then", ["bye", "missing_pong"])
+async def test_woken_without_a_result(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, then: str
+) -> None:
+    """An open connection shows the actual state, a dead one a computer starting."""
+    await agent.connect(at=AT)
+    with patch("custom_components.ha_computer_link.coordinator.RESULT_TIMEOUT", 0):
+        await _act(hass, "on")
+    assert _states(hass) == COUNTDOWN
+    if then == "bye":
+        await agent.bye("shutdown")
+        assert _states(hass) == OFF
+    else:
+        coordinator = loaded.runtime_data
+        coordinator._async_detach(coordinator._connection, at_once=True)
+        assert _states(hass) == STARTING
+
+
+@pytest.mark.parametrize("how", ["unload", "remove", "stop"])
+async def test_startup_timer_is_cancelled(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, how: str
+) -> None:
+    """Nothing is left of the startup time, also when the packet is sent later."""
+    coordinator = loaded.runtime_data
+    await _act(hass, "on")
+    assert coordinator._cancel_startup
+    if how == "unload":
+        await hass.config_entries.async_unload(loaded.entry_id)
+    elif how == "remove":
+        await hass.config_entries.async_remove(loaded.entry_id)
+    else:
+        hass.bus.async_fire("homeassistant_stop")
+        await hass.async_block_till_done()
+    assert coordinator._cancel_startup is None
+    await coordinator.async_wake()
+    assert coordinator._cancel_startup is None
 
 
 async def test_clocks(
