@@ -70,7 +70,7 @@ The settings of HA Computer Link on the computer show the reason. The most commo
 
 ### The pairing page shows "Invalid flow specified"
 
-The phone or browser with the code was asleep for a while, and Home Assistant finished pairing without it. The computer is already added: close the message and reload the page.
+The phone or browser with the code was asleep for a while, and Home Assistant finished pairing without it. Close the message and reload the page: the computer is already there. If you used **Reconfigure** and the computer doesn't connect, the code was no longer valid, so start again.
 
 ### Home Assistant reports an outdated version
 
