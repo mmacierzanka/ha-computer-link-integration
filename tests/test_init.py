@@ -1,5 +1,6 @@
 """Tests for polling, the entities and their actions."""
 
+import asyncio
 from datetime import timedelta
 import logging
 from unittest.mock import MagicMock
@@ -10,6 +11,9 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMockResponse,
+)
 
 from custom_components.ha_pc_agent.diagnostics import async_get_config_entry_diagnostics
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -17,11 +21,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .conftest import AT, MAC, FakeAgent
+from .conftest import AT, MAC, URL, FakeAgent
 
 SWITCH = "switch.my_pc"
 BUTTON = "button.my_pc_cancel_shutdown"
 SENSOR = "sensor.my_pc_scheduled_shutdown"
+POWER = "button.my_pc_power_button"
 ONLINE = "binary_sensor.my_pc_connectivity"
 
 
@@ -38,6 +43,12 @@ async def _poll(hass: HomeAssistant) -> None:
 async def _switch(hass: HomeAssistant, action: str) -> None:
     await hass.services.async_call(
         "switch", action, {"entity_id": SWITCH}, blocking=True
+    )
+
+
+async def _press(hass: HomeAssistant, entity_id: str) -> None:
+    await hass.services.async_call(
+        "button", "press", {"entity_id": entity_id}, blocking=True
     )
 
 
@@ -76,9 +87,7 @@ async def test_turn_off_and_cancel(
     assert _states(hass) == COUNTDOWN
 
     agent.answers()
-    await hass.services.async_call(
-        "button", "press", {"entity_id": BUTTON}, blocking=True
-    )
+    await _press(hass, BUTTON)
     assert agent.called("DELETE")
     assert _states(hass) == ON
     magic_packet.assert_not_called()
@@ -175,6 +184,166 @@ async def test_lost_request(
         with pytest.raises(HomeAssistantError) as error:
             await _switch(hass, action)
         assert error.value.translation_key == "cannot_connect"
+    magic_packet.assert_not_called()
+
+
+async def test_power_button(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """The button acts on the current state, not on the last poll."""
+    agent.off()
+    await _setup(hass, entry)
+    await _press(hass, POWER)
+    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
+    assert not agent.called("POST")
+
+    magic_packet.reset_mock()
+    agent.answers()
+    await _press(hass, POWER)
+    assert agent.called("POST")
+
+    agent.answers(shutdown=AT)
+    await _press(hass, POWER)
+    assert not agent.called("POST")
+    assert not agent.called("DELETE")
+    magic_packet.assert_not_called()
+
+    agent.off()
+    await _press(hass, POWER)
+    magic_packet.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("status", "key"), [(401, "invalid_auth"), (500, "unexpected_response")]
+)
+async def test_power_button_unknown_state(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+    status: int,
+    key: str,
+) -> None:
+    """Nothing is sent when the state can't be read."""
+    await _setup(hass, entry)
+    agent.fails(status=status)
+    with pytest.raises(HomeAssistantError) as error:
+        await _press(hass, POWER)
+    assert error.value.translation_key == key
+    assert not agent.called("POST")
+    magic_packet.assert_not_called()
+
+    agent.answers()
+    await _press(hass, POWER)
+    assert agent.called("POST")
+
+
+async def test_simultaneous_wakes(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """Presses during a wake are ignored, even if the computer starts meanwhile."""
+    agent.off()
+    await _setup(hass, entry)
+
+    async def no_answer(method: str, url: object, data: object):
+        await asyncio.sleep(0.05)  # Long enough for the other presses to arrive.
+        return AiohttpClientMockResponse(method, url, exc=TimeoutError())
+
+    agent.fails(side_effect=no_answer)
+    # From now on the computer answers.
+    magic_packet.side_effect = lambda *args, **kwargs: agent.answers()
+    await asyncio.gather(*(_press(hass, POWER) for _ in range(10)))
+    magic_packet.assert_called_once()
+    assert not agent.called("POST")
+
+    await _press(hass, POWER)
+    assert agent.called("POST")
+    magic_packet.assert_called_once()
+
+
+async def test_cancel_during_power_press(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """The cancel button neither waits for the power button nor is ignored."""
+    agent.answers(shutdown=AT)
+    await _setup(hass, entry)
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def hang(method: str, url: object, data: object):
+        started.set()
+        await finish.wait()
+        return AiohttpClientMockResponse(method, url, exc=TimeoutError())
+
+    agent.fails(side_effect=hang)
+    press = hass.async_create_task(_press(hass, POWER))
+    await started.wait()
+    agent.answers()
+    async with asyncio.timeout(1):
+        await _press(hass, BUTTON)
+    assert agent.called("DELETE")
+    assert not press.done()
+    finish.set()
+    await press
+
+
+@pytest.mark.parametrize("with_switch", [False, True])
+async def test_simultaneous_shutdowns(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+    with_switch: bool,
+) -> None:
+    """Many requests at once give one countdown that isn't extended."""
+    await _setup(hass, entry)
+    deadline: str | None = None
+    posts = 0
+
+    async def answer(method: str, url: object, data: object):
+        """Behave like the agent: the first deadline wins."""
+        nonlocal deadline, posts
+        await asyncio.sleep(0)
+        if method.upper() == "POST":
+            posts += 1
+            scheduled = deadline is not None
+            deadline = deadline or f"2026-12-22T20:15:{29 + posts}Z"
+            result = AiohttpClientMockResponse(
+                method, url, status=200 if scheduled else 202, json={"at": deadline}
+            )
+        else:
+            result = AiohttpClientMockResponse(
+                method,
+                url,
+                json={
+                    "version": "0.1.0",
+                    "hostname": "my-pc",
+                    "shutdown": {"at": deadline} if deadline else None,
+                    "network": None,
+                },
+            )
+        await asyncio.sleep(0)
+        return result
+
+    agent.mocker.clear_requests()
+    agent.mocker.get(f"{URL}/status", side_effect=answer)
+    agent.mocker.post(f"{URL}/shutdown", side_effect=answer)
+
+    presses = [_press(hass, POWER) for _ in range(10)]
+    if with_switch:
+        await asyncio.gather(_switch(hass, "turn_off"), *presses)
+    else:
+        await asyncio.gather(*presses)
+        assert posts == 1
+
+    assert deadline == AT
+    assert _states(hass) == COUNTDOWN
+    assert not agent.called("DELETE")
     magic_packet.assert_not_called()
 
 

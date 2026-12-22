@@ -66,6 +66,9 @@
     "button": {
       "cancel_shutdown": {
         "name": "Cancel shutdown"
+      },
+      "power": {
+        "name": "Power button"
       }
     },
     "sensor": {

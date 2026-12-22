@@ -66,6 +66,9 @@
     "button": {
       "cancel_shutdown": {
         "name": "Anuluj wyłączenie"
+      },
+      "power": {
+        "name": "Przycisk zasilania"
       }
     },
     "sensor": {

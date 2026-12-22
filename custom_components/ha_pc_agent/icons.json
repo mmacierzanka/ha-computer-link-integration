@@ -3,6 +3,9 @@
     "button": {
       "cancel_shutdown": {
         "default": "mdi:power-off"
+      },
+      "power": {
+        "default": "mdi:power"
       }
     },
     "sensor": {
