@@ -15,7 +15,7 @@ Installation through HACS is planned.
 
 1. On the computer, open the HA PC Agent settings and create a token.
 2. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA PC Agent**. The computer must be on.
-3. Enter the host name or IP address, the port (8127 by default) and the token. Turn **Use HTTPS** on only if it is on in the agent.
+3. Enter the host name or IP address, the port (8127 by default) and the token. Turn **Use HTTPS** on only if it is on in the agent. Leave **Broadcast address** empty unless the computer is in [another subnet](#waking-doesnt-work).
 
 Give the computer a fixed address in your router, or use its host name. If the address, port or HTTPS setting changes later, choose **Reconfigure** in the menu of the integration entry.
 
@@ -54,14 +54,7 @@ After turning HTTPS on or off in the agent, change it in Home Assistant with **R
 
 - Check that Wake-on-LAN is on in the firmware and for the network card. Many computers don't wake over Wi-Fi.
 - If Home Assistant runs in Docker, it needs host networking (`network_mode: host`) to send broadcasts to your network.
-- The packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, use a router that forwards directed broadcasts and call the action of the [Wake on LAN](https://www.home-assistant.io/integrations/wake_on_lan/) integration from an automation or script:
-
-  ```yaml
-  action: wake_on_lan.send_magic_packet
-  data:
-    mac: "aa:bb:cc:dd:ee:ff"
-    broadcast_address: 192.0.2.255
-  ```
+- By default the packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, enter the broadcast address of that subnet as **Broadcast address** (**Reconfigure** in the menu of the integration entry), e.g. `192.0.2.255` for `192.0.2.0/24`. The router must forward directed broadcasts (UDP port 9), which most routers block by default.
 
 ## Development
 

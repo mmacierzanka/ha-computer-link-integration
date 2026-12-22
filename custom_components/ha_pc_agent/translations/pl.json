@@ -8,14 +8,16 @@
           "port": "Port",
           "ssl": "Używaj HTTPS",
           "verify_ssl": "Weryfikuj certyfikat",
-          "token": "Token"
+          "token": "Token",
+          "broadcast_address": "Adres rozgłoszeniowy"
         },
         "data_description": {
           "host": "Nazwa hosta lub adres IP komputera.",
           "port": "Port z ustawień agenta.",
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
           "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
-          "token": "Token utworzony w ustawieniach agenta."
+          "token": "Token utworzony w ustawieniach agenta.",
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
         }
       },
       "reconfigure": {
@@ -25,14 +27,16 @@
           "port": "Port",
           "ssl": "Używaj HTTPS",
           "verify_ssl": "Weryfikuj certyfikat",
-          "token": "Token"
+          "token": "Token",
+          "broadcast_address": "Adres rozgłoszeniowy"
         },
         "data_description": {
           "host": "Nazwa hosta lub adres IP komputera.",
           "port": "Port z ustawień agenta.",
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
           "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
-          "token": "Pozostaw puste, aby zachować obecny token."
+          "token": "Pozostaw puste, aby zachować obecny token.",
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
         }
       },
       "reauth_confirm": {
@@ -51,7 +55,8 @@
       "invalid_auth": "Komputer odrzucił token.",
       "invalid_certificate": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta.",
       "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze.",
-      "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi."
+      "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi.",
+      "invalid_broadcast_address": "Wpisz adres IPv4, na przykład 192.0.2.255, albo zostaw pole puste."
     },
     "abort": {
       "already_configured": "Ten komputer jest już skonfigurowany."
