@@ -114,6 +114,35 @@ async def test_invalid_host(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+async def test_broadcast_address(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """Only an IPv4 address is accepted."""
+    flow_id = await _start_user_flow(hass)
+    for address in ("192.0.2.256", "2001:db8::1", "my-pc"):
+        result = await hass.config_entries.flow.async_configure(
+            flow_id, {**DATA, "broadcast_address": address}
+        )
+        assert result["errors"] == {"broadcast_address": "invalid_broadcast_address"}
+
+    data = {**DATA, "broadcast_address": "192.0.2.255"}
+    result = await hass.config_entries.flow.async_configure(flow_id, data)
+    assert result["data"] == data
+
+
+async def test_reconfigure_clears_broadcast_address(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """Clearing the field removes the address and keeps the token."""
+    hass.config_entries.async_update_entry(
+        entry, data={**DATA, "broadcast_address": "192.0.2.255"}
+    )
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {key: value for key, value in DATA.items() if key != "token"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == DATA
+
+
 async def test_already_configured(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:

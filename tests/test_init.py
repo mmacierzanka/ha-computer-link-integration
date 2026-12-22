@@ -101,7 +101,7 @@ async def test_off_at_startup(
     await _switch(hass, "turn_off")
     magic_packet.assert_not_called()
     await _switch(hass, "turn_on")
-    magic_packet.assert_called_once_with(MAC)
+    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
 
     agent.answers()
     await _poll(hass)
@@ -127,7 +127,7 @@ async def test_turn_on_when_just_gone_off(
     await _setup(hass, entry)
     agent.off()
     await _switch(hass, "turn_on")
-    magic_packet.assert_called_once_with(MAC)
+    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
     assert _states(hass) == OFF
 
 
@@ -174,6 +174,22 @@ async def test_lost_request(
             await _switch(hass, action)
         assert error.value.translation_key == "cannot_connect"
     magic_packet.assert_not_called()
+
+
+async def test_wake_in_another_subnet(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """The packet goes to the configured broadcast address."""
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "broadcast_address": "198.51.100.255"}
+    )
+    agent.off()
+    await _setup(hass, entry)
+    await _switch(hass, "turn_on")
+    magic_packet.assert_called_once_with(MAC, ip_address="198.51.100.255")
 
 
 async def test_wake_failed(
@@ -254,8 +270,11 @@ async def test_diagnostics(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:
     """Diagnostics don't reveal the token, address or identity."""
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "broadcast_address": "198.51.100.255"}
+    )
     await _setup(hass, entry)
     text = str(await async_get_config_entry_diagnostics(hass, entry))
     assert "0.1.0" in text
-    for private in ("secret", "192.0.2.10", MAC, "my-pc"):
+    for private in ("secret", "192.0.2.10", "198.51.100.255", MAC, "my-pc"):
         assert private not in text
