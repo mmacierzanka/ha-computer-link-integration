@@ -6,7 +6,7 @@ import logging
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from aiohttp import WSMsgType
+from aiohttp import WSMsgType, web
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -652,6 +652,37 @@ async def test_unloaded_during_handshake(
     with pytest.raises(TypeError):
         await agent.open()
     assert agent.websocket.close_code == 1001
+
+
+async def test_paired_again_during_handshake(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A connection opened with a key that was just replaced isn't used."""
+    prepare = web.WebSocketResponse.prepare
+
+    async def slow_prepare(*args: Any) -> Any:
+        result = await prepare(*args)
+        hass.config_entries.async_update_entry(loaded, data={"key_hash": "new"})
+        return result
+
+    with (
+        patch.object(web.WebSocketResponse, "prepare", slow_prepare),
+        pytest.raises(TypeError),
+    ):
+        await agent.open()
+    assert agent.websocket.close_code == 1001
+
+
+async def test_removed_after_a_failed_unload(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The computer of a removed entry doesn't stay connected."""
+    websocket = await agent.connect()
+    with patch(
+        "custom_components.ha_computer_link.async_unload_entry", return_value=False
+    ):
+        await hass.config_entries.async_remove(loaded.entry_id)
+    assert (await websocket.receive(timeout=1)).data == 1001
 
 
 async def test_nothing_is_logged(

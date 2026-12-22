@@ -52,6 +52,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> bo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> None:
-    """End the Reconfigure flows of the entry, Home Assistant leaves them open."""
+    """End what Home Assistant leaves open."""
+    # The connection is still there after a failed unload.
+    if coordinator := getattr(entry, "runtime_data", None):
+        coordinator.async_stop()
     for flow in list(entry.async_get_active_flows(hass, {SOURCE_RECONFIGURE})):
         hass.config_entries.flow.async_abort(flow["flow_id"])
