@@ -5,6 +5,7 @@ from collections.abc import Generator
 from datetime import timedelta
 import json
 from pathlib import Path
+import sys
 from typing import Any
 from unittest.mock import patch
 
@@ -25,6 +26,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from .conftest import AGENT_ID, KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
@@ -189,25 +191,28 @@ async def test_browser_disconnects_while_adding(
     assert not hass.config_entries.flow.async_progress()
 
 
-@pytest.mark.parametrize("steps", [0, 1, 2, 3, 5, 8, 13, 21])
-async def test_browser_disconnects_while_adding_the_first(
-    hass: HomeAssistant, agent: FakeAgent, steps: int
+async def test_last_step_cannot_be_cancelled(
+    hass: HomeAssistant, agent: FakeAgent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Home Assistant never repeats the setup of an integration that was cancelled."""
+    """Adding the first computer has nothing left to wait for."""
+    base_platforms = {"binary_sensor", "button", "sensor", "switch"}
+    for platform in base_platforms:
+        monkeypatch.delitem(
+            sys.modules, f"custom_components.{DOMAIN}.{platform}", raising=False
+        )
     flow_id, code = await _add(hass)
+    # Home Assistant sets them up at the start, with the platforms from YAML.
+    assert not base_platforms & hass.config.components
+    for platform in base_platforms:
+        assert await async_setup_component(hass, platform, {})
+
     key = await agent.pair(code)
+    await hass.async_block_till_done()
     browser = asyncio.create_task(
         hass.config_entries.flow.async_configure(flow_id), eager_start=True
     )
-    for _ in range(steps):
-        await asyncio.sleep(0)
-    browser.cancel()
-    await asyncio.wait({browser})
-
-    with patch("custom_components.ha_computer_link.config_flow.BROWSER_TIMEOUT", 0):
-        await pass_time(hass, 11)
-    [entry] = hass.config_entries.async_entries(DOMAIN)
-    assert entry.state is ConfigEntryState.LOADED
+    assert browser.done()
+    assert browser.result()["result"].state is ConfigEntryState.LOADED
     await agent.connect(key)
 
 
@@ -456,6 +461,21 @@ async def test_reconfigure(
         await pass_time(hass, 11)
     assert not hass.config_entries.flow.async_progress()
     assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_after_a_failed_unload(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """The connection that is still open can't delete the new key."""
+    await setup(hass, entry)
+    websocket = await agent.connect()
+    _, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    entry.mock_state(hass, ConfigEntryState.FAILED_UNLOAD)
+
+    key = await agent.pair(code)
+    await agent.send(type="bye", reason="unpaired")
+    assert (await websocket.receive(timeout=1)).data == 1001
+    assert entry.data["key_hash"] == hash_key(key)
 
 
 async def test_reconfigure_another_computer(

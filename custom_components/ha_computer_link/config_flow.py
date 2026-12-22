@@ -23,6 +23,7 @@ from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.selector import TextSelector
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from homeassistant.util.network import is_ipv4_address
 
@@ -36,14 +37,15 @@ OPTIONS_SCHEMA = probatio.Schema(
 )
 
 
-async def _async_set_up_components(hass: HomeAssistant) -> None:
-    """Set up what the first entry needs: the views and the platforms.
+async def _async_prepare(hass: HomeAssistant) -> None:
+    """Set up the views and load what the first entry needs.
 
     Adding the entry would do it too, but in the request of the browser. If it
     disconnects then, the setup stays cancelled until Home Assistant restarts.
     """
-    for domain in (*PLATFORMS, DOMAIN):
-        await async_setup_component(hass, domain, {})
+    await async_setup_component(hass, DOMAIN, {})
+    integration = await async_get_integration(hass, DOMAIN)
+    await integration.async_get_platforms(PLATFORMS)
 
 
 class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -101,9 +103,7 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Show the code until it is used or no longer valid."""
         if self._pairing is None:
-            await asyncio.shield(
-                self.hass.async_create_task(_async_set_up_components(self.hass))
-            )
+            await asyncio.shield(self.hass.async_create_task(_async_prepare(self.hass)))
             self._pairing = Pairing(
                 self.hass, self.flow_id, self.context.get("entry_id")
             )
