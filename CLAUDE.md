@@ -1,0 +1,29 @@
+# ha-pc-agent-integration
+
+Home Assistant custom integration for HA PC Agent (`ha-pc-agent` repository). The agent's `docs/api.md` is the contract; this repository only consumes it.
+
+## Fixed names
+
+| What | Value |
+|---|---|
+| Domain | `ha_pc_agent` |
+| Path | `custom_components/ha_pc_agent/` |
+| Integration name | HA PC Agent |
+| Default port | `8127` |
+
+## Behavior
+
+- One config entry is one computer. Setup in the UI only: host, port, token, HTTPS, certificate verification.
+- The unique ID is the MAC address from `GET /v1/status`. It is stored in the entry, because a computer that is off can't be asked for it, and updated when it changes.
+- One coordinator polls `GET /v1/status` every 10 seconds. A computer that doesn't answer is **off**, not an error: nothing is logged above debug level.
+- `401` starts the reauthentication flow, because the user has created a new token on the computer.
+- Entities:
+  - **switch** (main entity): on when the agent answers and no shutdown is pending. Turning off calls `POST /v1/shutdown`. Turning on cancels a pending shutdown, or sends a magic packet when the computer is off. Always available.
+  - **button** "Cancel shutdown": available only while a shutdown is pending.
+  - **sensor** "Scheduled shutdown": timestamp of the pending shutdown.
+
+## Conventions
+
+- Everything in the repository is in English. UI texts are translated to English and Polish.
+- Follow the current Home Assistant developer documentation and quality scale rules where they apply to custom integrations.
+- Feature branches and PRs into `main`, Conventional Commits, small and focused.
