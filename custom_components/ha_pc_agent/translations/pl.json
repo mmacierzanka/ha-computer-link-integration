@@ -14,7 +14,7 @@
           "host": "Nazwa hosta lub adres IP komputera.",
           "port": "Port z ustawień agenta.",
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
-          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz wyłącznie przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
+          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
           "token": "Token utworzony w ustawieniach agenta."
         }
       },
@@ -31,7 +31,7 @@
           "host": "Nazwa hosta lub adres IP komputera.",
           "port": "Port z ustawień agenta.",
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
-          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz wyłącznie przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
+          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
           "token": "Pozostaw puste, aby zachować obecny token."
         }
       },
@@ -50,7 +50,7 @@
       "cannot_connect": "Komputer nie odpowiada. Sprawdź, czy jest włączony, czy adres i port są poprawne oraz czy zapora przepuszcza połączenie.",
       "invalid_auth": "Komputer odrzucił token.",
       "invalid_certificate": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta.",
-      "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie.",
+      "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze.",
       "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi."
     },
     "abort": {
@@ -80,7 +80,7 @@
       "message": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta."
     },
     "unexpected_response": {
-      "message": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie."
+      "message": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze."
     },
     "blocked": {
       "message": "Inny program na komputerze blokuje wyłączenie, na przykład aktualizacja systemu. Spróbuj ponownie później."

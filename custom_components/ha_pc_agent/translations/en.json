@@ -50,7 +50,7 @@
       "cannot_connect": "The computer doesn't answer. Check that it is on, the address and port are correct, and its firewall allows the connection.",
       "invalid_auth": "The computer rejected the token.",
       "invalid_certificate": "The computer's certificate can't be verified. It is self-signed, expired, or issued for a different host name.",
-      "unexpected_response": "Something answered, but not as HA PC Agent should. Check the port and whether HTTPS is set the same way as in the agent.",
+      "unexpected_response": "Something answered, but not as HA PC Agent should. Check the port and whether HTTPS is set the same way as in the agent. If they are correct, check the agent's log on the computer.",
       "no_mac": "The agent reports no network card with a MAC address, so the computer couldn't be woken. Try the address of its Ethernet or Wi-Fi interface."
     },
     "abort": {
@@ -80,7 +80,7 @@
       "message": "The computer's certificate can't be verified. It is self-signed, expired, or issued for a different host name."
     },
     "unexpected_response": {
-      "message": "Something answered, but not as HA PC Agent should. Check the port and whether HTTPS is set the same way as in the agent."
+      "message": "Something answered, but not as HA PC Agent should. Check the port and whether HTTPS is set the same way as in the agent. If they are correct, check the agent's log on the computer."
     },
     "blocked": {
       "message": "Another program on the computer is blocking shutdown, for example a system update. Try again later."
