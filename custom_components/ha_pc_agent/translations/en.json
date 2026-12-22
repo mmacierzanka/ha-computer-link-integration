@@ -17,7 +17,7 @@
           "ssl": "Must match the HTTPS setting of the agent.",
           "verify_ssl": "Used only with HTTPS. Turn it off only for a self-signed certificate on a network you trust: the connection stays encrypted, but another device could pretend to be the computer and capture the token.",
           "token": "The token created in the agent's settings.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant, e.g. 192.0.2.255. Your router must forward such packets."
+          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
         }
       },
       "reconfigure": {
@@ -36,7 +36,7 @@
           "ssl": "Must match the HTTPS setting of the agent.",
           "verify_ssl": "Used only with HTTPS. Turn it off only for a self-signed certificate on a network you trust: the connection stays encrypted, but another device could pretend to be the computer and capture the token.",
           "token": "Leave empty to keep the current token.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant, e.g. 192.0.2.255. Your router must forward such packets."
+          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
         }
       },
       "reauth_confirm": {

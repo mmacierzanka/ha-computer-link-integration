@@ -17,7 +17,7 @@
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
           "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
           "token": "Token utworzony w ustawieniach agenta.",
-          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
         }
       },
       "reconfigure": {
@@ -36,7 +36,7 @@
           "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
           "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
           "token": "Pozostaw puste, aby zachować obecny token.",
-          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
         }
       },
       "reauth_confirm": {
