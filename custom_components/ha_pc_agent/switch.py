@@ -50,10 +50,8 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Cancel the pending shutdown, or wake the computer when it is off."""
-        client = self.coordinator.client
-        if self.coordinator.data is not None and await self._async_send(
-            client.async_cancel_shutdown
-        ):
+        # Tried even if the last poll got no answer: a countdown may be running.
+        if await self._async_send(self.coordinator.client.async_cancel_shutdown):
             return
 
         try:
@@ -77,7 +75,8 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
         try:
             await request()
         except AgentOfflineError:
-            await self.coordinator.async_refresh()
+            if self.coordinator.data is not None:
+                await self.coordinator.async_refresh()
             if self.coordinator.data is not None:
                 raise  # The computer is on, only this request got lost.
             return False

@@ -131,6 +131,26 @@ async def test_turn_on_when_just_gone_off(
     assert _states(hass) == OFF
 
 
+async def test_cancel_after_lost_poll(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """A countdown is cancelled even if the last poll got no answer."""
+    agent.answers(shutdown=AT)
+    await _setup(hass, entry)
+    agent.off()
+    await _poll(hass)
+    assert _states(hass) == OFF
+
+    agent.answers()
+    await _switch(hass, "turn_on")
+    assert agent.called("DELETE")
+    assert _states(hass) == ON
+    magic_packet.assert_not_called()
+
+
 async def test_lost_request(
     hass: HomeAssistant,
     agent: FakeAgent,

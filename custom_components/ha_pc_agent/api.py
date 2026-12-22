@@ -121,7 +121,7 @@ class AgentClient:
             ) as response:
                 if response.status == 401:
                     raise AgentAuthError
-                if response.status == 409:
+                if response.status == 409 and method == "POST":
                     raise AgentBlockedError
                 response.raise_for_status()
                 return None if response.status == 204 else await response.json()
