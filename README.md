@@ -68,9 +68,9 @@ The settings of HA Computer Link on the computer show the reason. The most commo
 - **The computer is blocked.** Check `ip_bans.yaml` in Home Assistant and the rules of the proxy.
 - **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new `/etc/machine-id`, restart its service and pair it.
 
-### The pairing page shows "Invalid flow specified"
+### The pairing page shows "Invalid flow specified" or keeps showing an old code
 
-The phone or browser with the code was asleep for a while, and Home Assistant finished pairing without it. Close the message and reload the page: the computer is already there. If you used **Reconfigure** and the computer doesn't connect, the code was no longer valid, so start again.
+The phone or browser with the code was asleep or offline for a while and missed the result. Reload the page: after a successful pairing the computer is there and connected. If it isn't, the code was no longer valid, so start again.
 
 ### Home Assistant reports an outdated version
 
