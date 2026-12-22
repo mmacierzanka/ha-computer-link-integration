@@ -1,0 +1,6 @@
+# The latest release tests against Home Assistant 2026.10.
+pytest-homeassistant-custom-component==0.13.375
+# Not pinned by the package above, version required by that Home Assistant.
+habluetooth==7.1.2
+ruff==0.17.8
+wakeonlan==3.3.0

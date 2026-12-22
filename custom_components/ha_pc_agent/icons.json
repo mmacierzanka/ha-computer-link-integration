@@ -1,0 +1,19 @@
+{
+  "entity": {
+    "button": {
+      "cancel_shutdown": {
+        "default": "mdi:power-off"
+      }
+    },
+    "sensor": {
+      "scheduled_shutdown": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "switch": {
+      "computer": {
+        "default": "mdi:desktop-tower-monitor"
+      }
+    }
+  }
+}

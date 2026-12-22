@@ -2,7 +2,74 @@
 
 Home Assistant integration for [HA PC Agent](https://github.com/mmacierzanka/ha-pc-agent): one switch that wakes your PC with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
 
-> **Status:** early development, nothing to install yet.
+## Installation
+
+Requires Home Assistant 2026.10 or newer, and HA PC Agent running on the computer.
+
+1. Copy the `custom_components/ha_pc_agent` directory from this repository to `custom_components/ha_pc_agent` in your Home Assistant configuration directory.
+2. Restart Home Assistant.
+
+Installation through HACS is planned.
+
+## Setup
+
+1. On the computer, open the HA PC Agent settings and create a token.
+2. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA PC Agent**. The computer must be on.
+3. Enter the host name or IP address, the port (8127 by default) and the token. Turn **Use HTTPS** on only if it is on in the agent.
+
+Give the computer a fixed address in your router, or use its host name. If the address, port or HTTPS setting changes later, choose **Reconfigure** in the menu of the integration entry.
+
+Waking needs Wake-on-LAN turned on in the computer's firmware and network card. The `wake_on_lan` integration is not needed.
+
+## Entities
+
+| Entity | Description |
+|---|---|
+| Switch, named after the computer | On when the computer is on and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. |
+| Button **Cancel shutdown** | Available only during a countdown. |
+| Sensor **Scheduled shutdown** | Time of the pending shutdown, unknown when there is none. |
+
+The status is checked every 10 seconds. After waking, the switch stays off until the computer has started.
+
+## Troubleshooting
+
+### The computer doesn't answer
+
+- Allow incoming TCP connections to the agent's port (8127 by default) in the computer's firewall, at least from the address of Home Assistant.
+- Open `http://<host>:8127/v1/ping` (`https://` with HTTPS) from another device. The agent answers `{"status":"ok"}`.
+
+A computer that can't be reached looks the same as one that is off, so a blocked port also shows the switch as off.
+
+### A new token was created
+
+The previous token stops working immediately and Home Assistant asks for the new one. Enter it in the notification under **Settings**. If the agent's address or HTTPS changed at the same time, use **Reconfigure** instead, which also accepts a new token.
+
+### HTTPS with a self-signed certificate
+
+Home Assistant rejects a certificate it can't verify. Either use a certificate from an authority that Home Assistant trusts, issued for the host name you entered, or turn **Verify the certificate** off. Without verification the connection is still encrypted, but another device on the network could pretend to be the computer and capture the token.
+
+After turning HTTPS on or off in the agent, change it in Home Assistant with **Reconfigure**. Until then the switch is unknown or unavailable.
+
+### Waking doesn't work
+
+- Check that Wake-on-LAN is on in the firmware and for the network card. Many computers don't wake over Wi-Fi.
+- If Home Assistant runs in Docker, it needs host networking (`network_mode: host`) to send broadcasts to your network.
+- The packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, use a router that forwards directed broadcasts and call the action of the [Wake on LAN](https://www.home-assistant.io/integrations/wake_on_lan/) integration from an automation or script:
+
+  ```yaml
+  action: wake_on_lan.send_magic_packet
+  data:
+    mac: "aa:bb:cc:dd:ee:ff"
+    broadcast_address: 192.0.2.255
+  ```
+
+## Development
+
+```sh
+python -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/ruff check && .venv/bin/ruff format --check && .venv/bin/pytest
+```
 
 ## License
 

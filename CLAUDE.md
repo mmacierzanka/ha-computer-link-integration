@@ -24,6 +24,7 @@ Home Assistant custom integration for HA PC Agent (`ha-pc-agent` repository). Th
 
 ## Conventions
 
+- Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (host names, paths, addresses).
 - Everything in the repository is in English. UI texts are translated to English and Polish.
 - Follow the current Home Assistant developer documentation and quality scale rules where they apply to custom integrations.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
