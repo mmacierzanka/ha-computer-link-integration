@@ -33,5 +33,4 @@ class ScheduledShutdownSensor(AgentEntity, SensorEntity):
     @override
     def native_value(self) -> datetime | None:
         """Return the time, None when no shutdown is pending."""
-        status = self.coordinator.data
-        return status.shutdown_at if status else None
+        return self.coordinator.data.shutdown_at

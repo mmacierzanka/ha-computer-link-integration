@@ -1,0 +1,116 @@
+"""Versions and messages of the protocol between the agent and Home Assistant."""
+
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+import re
+from typing import Any
+
+import probatio
+
+from homeassistant.util.json import json_loads_object
+
+VERSIONS = {1}
+VERSION_PATTERN = re.compile(r"ha-computer-link\.v([0-9]{1,9})")
+
+MAX_MESSAGE_SIZE = 32 * 1024
+CLOSE_REPLACED = 4000
+CLOSE_PROTOCOL_ERROR = 4001
+
+
+class ProtocolError(Exception):
+    """The agent sent something that breaks the protocol."""
+
+
+class VersionError(Exception):
+    """There is no common version."""
+
+    def __init__(self, code: str) -> None:
+        """Initialize with the error code that tells which side is outdated."""
+        super().__init__(code)
+        self.code = code
+
+
+def common_version(protocols: Iterable[str]) -> str:
+    """Return the highest version that both sides support."""
+    agent = {
+        int(match[1])
+        for protocol in protocols
+        if (match := VERSION_PATTERN.fullmatch(protocol.strip()))
+    }
+    if common := agent & VERSIONS:
+        return f"ha-computer-link.v{max(common)}"
+    if all(version < min(VERSIONS) for version in agent):
+        raise VersionError("agent_outdated")
+    raise VersionError("integration_outdated")
+
+
+def _utc(value: Any) -> datetime:
+    """Validate a timestamp."""
+    if not isinstance(value, str):
+        raise probatio.Invalid("not a timestamp")
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.utcoffset() != timedelta(0):
+        raise probatio.Invalid("not in UTC")
+    return timestamp
+
+
+def _schema(fields: dict[str, Any]) -> probatio.Schema:
+    """Require all the fields and ignore the ones added later."""
+    return probatio.Schema(
+        {probatio.Required(name): value for name, value in fields.items()},
+        extra=probatio.ALLOW_EXTRA,
+    )
+
+
+_NAME = probatio.All(str, probatio.Length(min=1, max=64))
+PAIR_REQUEST = _schema(
+    {"code": str, "agent_id": _NAME, "hostname": _NAME, "protocols": [str]}
+)
+
+
+def _command_id(value: Any) -> int:
+    """Return a positive integer. A bool is an int for Python."""
+    if type(value) is not int or value < 1:
+        raise probatio.Invalid("not a positive integer")
+    return value
+
+
+_RESULT = {"id": _command_id}
+_MESSAGES = {
+    "status": _schema(
+        {
+            "time": _utc,
+            "version": str,
+            "hostname": str,
+            "shutdown": probatio.Any(None, _schema({"at": _utc})),
+            "mac": probatio.Any(
+                None,
+                probatio.All(str, probatio.Match(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z")),
+            ),
+        }
+    ),
+    "result": probatio.Any(
+        _schema({**_RESULT, "ok": probatio.All(bool, True)}),
+        _schema(
+            {
+                **_RESULT,
+                "ok": probatio.All(bool, False),
+                "error": _schema({"code": str, "message": str}),
+            }
+        ),
+    ),
+    "bye": _schema({"reason": str}),
+}
+
+
+def parse_message(text: str) -> dict[str, Any]:
+    """Return a valid message. Unknown types are returned unchecked."""
+    try:
+        message = json_loads_object(text)
+        if not isinstance(message.get("type"), str):
+            raise ProtocolError("no type")
+        if schema := _MESSAGES.get(message["type"]):
+            return schema(message)
+    except (ValueError, probatio.Invalid) as err:
+        raise ProtocolError(str(err)) from err
+    return message

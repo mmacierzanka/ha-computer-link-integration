@@ -1,0 +1,237 @@
+"""Config flow for the HA Computer Link integration."""
+
+import asyncio
+from collections.abc import Mapping
+from contextlib import suppress
+from datetime import datetime
+from typing import Any, override
+
+import probatio
+
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.const import CONF_BROADCAST_ADDRESS
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
+from homeassistant.data_entry_flow import UnknownFlow
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.selector import TextSelector
+from homeassistant.loader import async_get_integration
+from homeassistant.setup import async_setup_component
+from homeassistant.util.network import is_ipv4_address
+
+from . import PLATFORMS
+from .const import CONF_KEY_HASH, DOMAIN
+from .pairing import Pairing
+
+BROWSER_TIMEOUT = 10
+OPTIONS_SCHEMA = probatio.Schema(
+    {probatio.Optional(CONF_BROADCAST_ADDRESS): TextSelector()}
+)
+
+
+async def _async_prepare(hass: HomeAssistant) -> None:
+    """Set up the views and load what the first entry needs.
+
+    Adding the entry would do it too, but in the request of the browser. If it
+    disconnects then, the setup stays cancelled until Home Assistant restarts.
+    """
+    await async_setup_component(hass, DOMAIN, {})
+    integration = await async_get_integration(hass, DOMAIN)
+    await integration.async_get_platforms(PLATFORMS)
+
+
+class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Shows a code and waits until a computer uses it."""
+
+    def __init__(self) -> None:
+        """Initialize the flow."""
+        self._pairing: Pairing | None = None
+        self._progress_task: asyncio.Task[Any] | None = None
+        self._reauth_error: str | None = None
+        self._cancel_timer: CALLBACK_TYPE | None = None
+        self._removed = asyncio.Event()
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> AgentOptionsFlow:
+        """Return the flow that changes the options."""
+        return AgentOptionsFlow()
+
+    @override
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add a computer."""
+        return await self.async_step_pair()
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pair a computer again, or its replacement."""
+        return await self.async_step_pair()
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start after the computer was disconnected by its user."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create a code only when the user is there to use it."""
+        if user_input is not None:
+            self._reauth_error = None
+            return await self.async_step_pair()
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            description_placeholders={"name": self._get_reauth_entry().title},
+            errors={"base": self._reauth_error} if self._reauth_error else None,
+        )
+
+    async def async_step_pair(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the code until it is used or no longer valid."""
+        if self._pairing is None:
+            await asyncio.shield(self.hass.async_create_task(_async_prepare(self.hass)))
+            self._pairing = Pairing(
+                self.hass, self.flow_id, self.context.get("entry_id")
+            )
+            self._progress_task = self.hass.async_create_background_task(
+                asyncio.wait({self._pairing.outcome}), f"{DOMAIN} pairing"
+            )
+        if not self._pairing.outcome.done():
+            code = self._pairing.code
+            return self.async_show_progress(
+                step_id="pair",
+                progress_action="pair",
+                description_placeholders={
+                    "code": f"{code[:4]}-{code[4:]}",
+                    "example": "http://homeassistant.local:8123",
+                },
+                progress_task=self._progress_task,
+            )
+        # The next step runs only when someone asks for it. A sleeping phone doesn't.
+        # A failed attempt to add a computer waits, so that it can show the reason.
+        failed = self._pairing.outcome.result() is not None
+        if self._cancel_timer is None and not (failed and self.source == SOURCE_USER):
+            self._cancel_timer = async_call_later(
+                self.hass,
+                BROWSER_TIMEOUT,
+                HassJob(self._async_continue, cancel_on_shutdown=True),
+            )
+        return self.async_show_progress_done(next_step_id="finish")
+
+    async def _async_continue(self, _now: datetime) -> None:
+        """Run the last step in place of the browser."""
+        with suppress(UnknownFlow):
+            await self.hass.config_entries.flow.async_configure(self.flow_id)
+
+    async def async_step_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the result. The browser and the timer may run it at the same time."""
+        assert self._pairing is not None
+        if error := self._pairing.outcome.result():
+            if self.source != SOURCE_REAUTH:
+                return self.async_abort(reason=error)
+            self._async_forget_pairing()
+            self._reauth_error = error
+            return await self.async_step_reauth_confirm()
+
+        if self.source == SOURCE_REAUTH:
+            entry = self._get_reauth_entry()
+            if CONF_KEY_HASH not in entry.data:
+                # Disconnected on the computer again before this step.
+                self._async_forget_pairing()
+                return await self.async_step_reauth_confirm()
+            return self.async_update_and_abort(entry)
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(self._get_reconfigure_entry())
+
+        computer = self._pairing.computer
+        assert computer is not None
+        entry = await self.async_set_unique_id(
+            computer.agent_id, raise_on_progress=False
+        )
+        if not computer.is_new:
+            return self.async_abort(
+                reason="paired_again",
+                description_placeholders={"name": entry.title if entry else ""},
+            )
+        if entry is None:
+            return self.async_create_entry(
+                title=computer.hostname, data={CONF_KEY_HASH: computer.key_hash}
+            )
+
+        # The other one is adding the entry and removes this flow when it is done,
+        # unless it was the browser and has disconnected meanwhile.
+        try:
+            async with asyncio.timeout(BROWSER_TIMEOUT):
+                await self._removed.wait()
+        except TimeoutError:
+            if entry.state is not ConfigEntryState.LOADED:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="added")
+
+    @callback
+    def _async_forget_pairing(self) -> None:
+        """Drop the code and the timer."""
+        if self._cancel_timer:
+            self._cancel_timer()
+            self._cancel_timer = None
+        if self._pairing:
+            self._pairing.async_remove()
+            self._pairing = None
+
+    @callback
+    @override
+    def async_remove(self) -> None:
+        """Clean up after the flow has ended or was closed."""
+        self._removed.set()
+        self._async_forget_pairing()
+        if (
+            self.source == SOURCE_RECONFIGURE
+            and (
+                entry := self.hass.config_entries.async_get_entry(
+                    self.context["entry_id"]
+                )
+            )
+            and entry.state is ConfigEntryState.LOADED
+            and CONF_KEY_HASH not in entry.data
+        ):
+            # Ignored by Home Assistant as long as this flow was open.
+            entry.async_start_reauth(self.hass)
+
+
+class AgentOptionsFlow(OptionsFlow):
+    """Changes where the magic packet is sent."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the broadcast address."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            address = user_input.get(CONF_BROADCAST_ADDRESS)
+            if not address or is_ipv4_address(address):
+                return self.async_create_entry(data=user_input)
+            errors[CONF_BROADCAST_ADDRESS] = "invalid_broadcast_address"
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA,
+                self.config_entry.options if user_input is None else user_input,
+            ),
+            errors=errors,
+        )

@@ -1,4 +1,4 @@
-"""Base entity for the HA PC Agent integration."""
+"""Base entity for the HA Computer Link integration."""
 
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -15,7 +15,7 @@ class AgentEntity(CoordinatorEntity[AgentCoordinator]):
     def __init__(self, coordinator: AgentCoordinator, key: str) -> None:
         """Initialize the entity."""
         super().__init__(coordinator)
-        # The MAC address can change, the entry ID can't.
+        # The ID of the computer changes when it is replaced, the entry ID can't.
         entry = coordinator.config_entry
         self._attr_translation_key = key
         self._attr_unique_id = f"{entry.entry_id}_{key}"

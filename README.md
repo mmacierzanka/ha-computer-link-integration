@@ -1,68 +1,90 @@
-# HA PC Agent integration
+# HA Computer Link integration
 
-Home Assistant integration for [HA PC Agent](https://github.com/mmacierzanka/ha-pc-agent): one switch that wakes your PC with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
+Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link): one switch that wakes your computer with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
+
+The computer connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA PC Agent running on the computer.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer.
 
-1. Copy the `custom_components/ha_pc_agent` directory from this repository to `custom_components/ha_pc_agent` in your Home Assistant configuration directory.
+1. Copy the `custom_components/ha_computer_link` directory from this repository to `custom_components/ha_computer_link` in your Home Assistant configuration directory.
 2. Restart Home Assistant.
 
 Installation through HACS is planned.
 
-## Setup
+This version replaces the integration **HA PC Agent** (`ha_pc_agent`) and doesn't take over its settings. Remove the old entries and the `custom_components/ha_pc_agent` directory, then pair each computer as below.
 
-1. On the computer, open the HA PC Agent settings and create a token.
-2. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA PC Agent**. The computer must be on.
-3. Enter the host name or IP address, the port (8127 by default) and the token. Turn **Use HTTPS** on only if it is on in the agent. Leave **Broadcast address** empty unless the computer is in [another subnet](#waking-doesnt-work).
+## Pairing a computer
 
-Give the computer a fixed address in your router, or use its host name. If the address, port or HTTPS setting changes later, choose **Reconfigure** in the menu of the integration entry.
+1. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA Computer Link**. It shows a code such as `1234-5678`.
+2. On the computer, open the HA Computer Link settings and enter the address of Home Assistant and the code. The address is the one you open Home Assistant with, e.g. `http://homeassistant.local:8123` or `https://ha.example.com`.
+3. The computer appears in Home Assistant under its host name.
 
-Waking needs Wake-on-LAN turned on in the computer's firmware and network card. The `wake_on_lan` integration is not needed.
+The code works once, for 10 minutes, and only while its window is open. After five wrong codes it stops working and you need a new one.
+
+Prefer an `https://` address. With `http://` anyone who can read the traffic in your network can take over the key of the computer, and anyone who can change it can shut the computer down.
+
+### Pairing again
+
+| Situation | What to do |
+|---|---|
+| The computer was disconnected in its settings | Home Assistant asks for a new pairing under **Settings**. Open the request, submit it and enter the code on the computer. |
+| The system was reinstalled, or another computer takes its place | Choose **Reconfigure** in the menu of the integration entry and enter the code on the computer. Entities, automations and options stay. |
+| The address of Home Assistant changed | Pair again with the new address, through **Reconfigure** or **Add integration**. A computer that is already known isn't added twice. |
+
+The previous key stops working as soon as the new code is used.
 
 ## Entities
 
 | Entity | Description |
 |---|---|
-| Switch, named after the computer | On when the computer is on and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. |
-| Binary sensor **Connectivity** | Connected as long as the computer answers. |
+| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. |
+| Binary sensor **Connectivity** | On as long as the computer is connected, also during a countdown. |
 | Button **Cancel shutdown** | Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
 | Sensor **Scheduled shutdown** | Time of the pending shutdown, unknown when there is none. |
 
-During a countdown the switch is already off, but the binary sensor stays connected until the computer stops answering. It also stays connected when the agent answers with an error, such as a rejected token, while the switch is unknown.
+The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
 
-The status is checked every 10 seconds. The power button checks it again when pressed, and ignores presses that come before it has finished. A separate press right after the computer has started begins a shutdown countdown.
+## Limitations
 
-After waking, the switch stays off until the computer has started.
+- A computer without a connection can't be shut down. Turning the switch off then gives an error, and nothing is kept for later: a computer that connects afterwards doesn't shut down by surprise.
+- When the computer doesn't confirm a command within 10 seconds, the action fails, but the computer may still have received it. Check the state a moment later.
+- Waking works only after the computer has connected at least once, because that is how Home Assistant learns its MAC address.
+- Wake-on-LAN must be turned on in the computer's firmware and network card. The `wake_on_lan` integration isn't needed.
 
 ## Troubleshooting
 
-### The computer doesn't answer
+### The computer can't be paired or doesn't connect
 
-- Allow incoming TCP connections to the agent's port (8127 by default) in the computer's firewall, at least from the address of Home Assistant.
-- Open `http://<host>:8127/v1/ping` (`https://` with HTTPS) from another device. The agent answers `{"status":"ok"}`.
+The settings of HA Computer Link on the computer show the reason. The most common ones:
 
-A computer that can't be reached looks the same as one that is off, so a blocked port also shows the switch as off and the binary sensor as disconnected.
+- **Wrong code.** It was used, has expired, or its window in Home Assistant was closed. Get a new one.
+- **The integration wasn't found.** The address leads to something else, or the integration isn't installed, or Home Assistant hasn't been restarted since. Check it by opening the same address in a browser on the computer.
+- **Redirect.** Enter the final address, often the one with `https://`.
+- **Certificate.** The computer must trust it. Add your own CA or self-signed certificate to the system's CA list on the computer and restart the service. The certificate must be issued for the name in the address.
+- **WebSocket blocked.** A reverse proxy in front of Home Assistant must pass WebSocket connections on (the `Upgrade` and `Connection` headers).
+- **The computer is blocked.** Check `ip_bans.yaml` in Home Assistant and the rules of the proxy.
+- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new `/etc/machine-id`, restart its service and pair it.
 
-### A new token was created
+### The pairing page shows "Invalid flow specified" or keeps showing an old code
 
-The previous token stops working immediately and Home Assistant asks for the new one. Enter it in the notification under **Settings**. If the agent's address or HTTPS changed at the same time, use **Reconfigure** instead, which also accepts a new token.
+The phone or browser with the code was asleep or offline for a while and missed the result. Reload the page: after a successful pairing the computer is there and connected. If it isn't, the code was no longer valid, so start again.
 
-### HTTPS with a self-signed or private CA certificate
+### Home Assistant reports an outdated version
 
-Home Assistant rejects a certificate it can't verify. Either use a certificate from an authority that Home Assistant trusts, issued for the host name you entered, or turn **Verify the certificate** off. Without verification the connection is still encrypted, but another device on the network could pretend to be the computer and capture the token.
-
-To keep verification on with your own CA or a self-signed certificate, you can also try adding it to Home Assistant with [Additional CA](https://github.com/Athozs/hass-additional-ca), a third-party custom integration. Home Assistant then trusts it for all its connections, not only for this computer. The certificate must still match the host name you entered. It is trusted after a restart of Home Assistant, sometimes two, which are needed again after every Home Assistant update.
-
-After turning HTTPS on or off in the agent, change it in Home Assistant with **Reconfigure**. Until then the switch is unknown or unavailable.
+A repair issue under **Settings** says which side to update. After updating the program on the computer it connects by itself within a few minutes.
 
 ### Waking doesn't work
 
 - Check that Wake-on-LAN is on in the firmware and for the network card. Many computers don't wake over Wi-Fi.
 - If Home Assistant runs in Docker, it needs host networking (`network_mode: host`) to send broadcasts to your network.
-- By default the packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, enter the broadcast address of that subnet as **Broadcast address** (**Reconfigure** in the menu of the integration entry), e.g. `192.0.2.255` for `192.0.2.0/24`. The router must forward directed broadcasts (UDP port 9), which most routers block by default.
+- By default the packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, choose **Configure** at the integration entry and enter the broadcast address of that subnet, e.g. `192.0.2.255` for `192.0.2.0/24`. The router must forward directed broadcasts (UDP port 9), which most routers block by default.
+
+### Reporting a problem
+
+Download the diagnostics from the menu of the integration entry. They contain neither the key nor the MAC address. For more details turn on debug logging there.
 
 ## Development
 

@@ -1,79 +1,138 @@
-"""Fixtures for the HA PC Agent tests."""
+"""Fixtures for the HA Computer Link tests."""
 
-from collections.abc import Generator
+import asyncio
+from collections.abc import Awaitable, Callable, Generator
+from datetime import timedelta
+from typing import Any
 from unittest.mock import MagicMock, patch
 
-import aiohttp
+from aiohttp import ClientResponse, ClientWebSocketResponse
+from aiohttp.test_utils import TestClient
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
-from custom_components.ha_pc_agent.const import DOMAIN
+from custom_components.ha_computer_link.const import DOMAIN
+from custom_components.ha_computer_link.pairing import hash_key
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
+AGENT_ID = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+KEY = "k" * 43
 MAC = "aa:bb:cc:dd:ee:ff"
-URL = "http://192.0.2.10:8127/v1"
-AT = "2026-12-22T20:15:30Z"
-DATA = {
-    "host": "192.0.2.10",
-    "port": 8127,
-    "ssl": False,
-    "verify_ssl": True,
-    "token": "secret",
-}
+PROTOCOL = "ha-computer-link.v1"
 
 
 class FakeAgent:
-    """Answers for the computer through the mocked aiohttp session."""
+    """The program on the computer."""
 
-    def __init__(self, mocker: AiohttpClientMocker) -> None:
-        """Start with a computer that is on."""
-        self.mocker = mocker
-        self.answers()
+    def __init__(self, client: TestClient) -> None:
+        """Initialize a computer that isn't connected."""
+        self.client = client
+        self.websocket: ClientWebSocketResponse | None = None
 
-    def answers(
-        self, *, shutdown: str | None = None, mac: str | None = MAC, url: str = URL
-    ) -> None:
-        """Let the computer be on."""
-        self.mocker.clear_requests()
-        self.mocker.get(
-            f"{url}/status",
-            json={
-                "version": "0.1.0",
-                "hostname": "my-pc",
-                "shutdown": {"at": shutdown} if shutdown else None,
-                "network": {"interface": "eth0", "mac": mac} if mac else None,
-                "added_later": True,
-            },
+    async def post(self, **changes: Any) -> ClientResponse:
+        """Send a pairing request."""
+        body = {
+            "code": "00000000",
+            "agent_id": AGENT_ID,
+            "hostname": "my-pc",
+            "protocols": [PROTOCOL],
+            **changes,
+        }
+        return await self.client.post(f"/api/{DOMAIN}/pair", json=body)
+
+    async def pair(self, code: str, **changes: Any) -> str:
+        """Pair and return the key."""
+        response = await self.post(code=code.replace("-", ""), **changes)
+        assert response.status == 200
+        return (await response.json())["key"]
+
+    async def open(self, key: str = KEY, **kwargs: Any) -> ClientWebSocketResponse:
+        """Open the connection and return it after the hello."""
+        self.websocket = await self.client.ws_connect(
+            f"/api/{DOMAIN}/connect",
+            headers={"Authorization": f"Bearer {key}"},
+            protocols=[PROTOCOL],
+            **kwargs,
         )
-        self.mocker.post(f"{url}/shutdown", status=202, json={"at": AT})
-        self.mocker.delete(f"{url}/shutdown", status=204)
+        self.hello = await self.websocket.receive_json(timeout=1)
+        return self.websocket
 
-    def fails(self, method: str = "get", path: str = "status", **kwargs) -> None:
-        """Replace all answers with one failing endpoint."""
-        self.mocker.clear_requests()
-        self.mocker.request(method, f"{URL}/{path}", **kwargs)
+    async def refused(
+        self, key: str | None = KEY, protocol: str = PROTOCOL, **headers: str
+    ) -> tuple[int, str]:
+        """Return the answer to an attempt that isn't a WebSocket handshake."""
+        headers = {"Sec-WebSocket-Protocol": protocol, **headers}
+        if key is not None:
+            headers["Authorization"] = f"Bearer {key}"
+        response = await self.client.get(f"/api/{DOMAIN}/connect", headers=headers)
+        return response.status, (await response.json())["error"]["code"]
 
-    def off(self) -> None:
-        """Turn the computer off."""
-        self.mocker.clear_requests()
-        for method, path in (
-            ("get", "status"),
-            ("post", "shutdown"),
-            ("delete", "shutdown"),
-        ):
-            self.mocker.request(
-                method, f"{URL}/{path}", exc=aiohttp.ServerTimeoutError()
-            )
+    async def status(self, at: str | None = None, **changes: Any) -> None:
+        """Report the state."""
+        await self.websocket.send_json(
+            {
+                "type": "status",
+                "time": dt_util.utcnow().isoformat(),
+                "version": "0.2.0",
+                "hostname": "my-pc",
+                "shutdown": {"at": at} if at else None,
+                "mac": MAC,
+                "added_later": True,
+                **changes,
+            }
+        )
+        await self.settle()
 
-    def called(self, method: str) -> bool:
-        """Return whether a request with the method was sent."""
-        return any(call[0].upper() == method for call in self.mocker.mock_calls)
+    async def connect(self, key: str = KEY, **status: Any) -> ClientWebSocketResponse:
+        """Open the connection and report the state."""
+        await self.open(key)
+        await self.status(**status)
+        return self.websocket
+
+    async def command(self) -> dict[str, Any]:
+        """Return the next command."""
+        return await self.websocket.receive_json(timeout=1)
+
+    async def answer(self, command: dict[str, Any], error: Any = None) -> None:
+        """Answer a command."""
+        result = {"type": "result", "id": command["id"], "ok": error is None}
+        if error:
+            result["error"] = error
+        await self.websocket.send_json(result)
+
+    async def send(self, **message: Any) -> None:
+        """Send any message."""
+        await self.websocket.send_json(message)
+        await self.settle()
+
+    async def bye(self, reason: str) -> None:
+        """Say goodbye and close the connection."""
+        await self.websocket.send_json({"type": "bye", "reason": reason})
+        await self.websocket.close()
+        await self.settle()
+
+    async def settle(self) -> None:
+        """Let Home Assistant handle what was sent: an answer comes after it."""
+        await self.client.get("/")
 
 
 @pytest.fixture(autouse=True)
 def _custom_integrations(enable_custom_integrations: None) -> None:
     """Load the integration from this repository."""
+
+
+@pytest.fixture
+def expected_lingering_timers() -> bool:
+    """Allow the heartbeat that aiohttp starts again after closing a WebSocket.
+
+    It happens when the other side still sends something, e.g. its close frame.
+    """
+    return True
 
 
 @pytest.fixture(autouse=True)
@@ -84,14 +143,37 @@ def magic_packet() -> Generator[MagicMock]:
 
 
 @pytest.fixture
-def agent(aioclient_mock: AiohttpClientMocker) -> FakeAgent:
-    """Return the agent of a computer that is on."""
-    return FakeAgent(aioclient_mock)
+async def agent(
+    hass: HomeAssistant,
+    aiohttp_client: Callable[..., Awaitable[TestClient]],
+    socket_enabled: None,
+) -> FakeAgent:
+    """Return a computer that can reach Home Assistant."""
+    assert await async_setup_component(hass, "http", {})
+    return FakeAgent(await aiohttp_client(hass.http.app))
 
 
 @pytest.fixture
 def entry(hass: HomeAssistant) -> MockConfigEntry:
-    """Return a config entry that isn't set up yet."""
-    entry = MockConfigEntry(domain=DOMAIN, title="my-pc", unique_id=MAC, data=DATA)
+    """Return a paired computer that isn't set up yet."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="my-pc",
+        unique_id=AGENT_ID,
+        data={"key_hash": hash_key(KEY), "mac": MAC},
+    )
     entry.add_to_hass(hass)
     return entry
+
+
+async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Set up the entry."""
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def pass_time(hass: HomeAssistant, seconds: float) -> None:
+    """Run the timers of the next seconds."""
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await asyncio.sleep(0.01)  # Background tasks aren't waited for below.
+    await hass.async_block_till_done()

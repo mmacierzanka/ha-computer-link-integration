@@ -8,11 +8,10 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import AgentOfflineError
 from .coordinator import AgentConfigEntry, AgentCoordinator
 from .entity import AgentEntity
 
-# Queued presses of the power button would act on a state changed by the first one.
+# A command that waited for the previous one could come late.
 PARALLEL_UPDATES = 0
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,18 +38,12 @@ class CancelShutdownButton(AgentEntity, ButtonEntity):
     @override
     def available(self) -> bool:
         """Return whether there is a shutdown to cancel."""
-        status = self.coordinator.data
-        return (
-            super().available and status is not None and status.shutdown_at is not None
-        )
+        return super().available and self.coordinator.data.shutdown_at is not None
 
     @override
     async def async_press(self) -> None:
         """Cancel the shutdown."""
-        try:
-            await self.coordinator.client.async_cancel_shutdown()
-        finally:
-            await self.coordinator.async_refresh()
+        await self.coordinator.async_command("cancel_shutdown")
 
 
 class PowerButton(AgentEntity, ButtonEntity):
@@ -61,12 +54,6 @@ class PowerButton(AgentEntity, ButtonEntity):
         super().__init__(coordinator, key)
         self._press_lock = asyncio.Lock()
 
-    @property
-    @override
-    def available(self) -> bool:
-        """Return True, because a computer that is off can still be woken."""
-        return True
-
     @override
     async def async_press(self) -> None:
         """Wake or shut down the computer, depending on its current state."""
@@ -74,20 +61,7 @@ class PowerButton(AgentEntity, ButtonEntity):
             _LOGGER.debug("Ignored a press during the previous one")
             return
         async with self._press_lock:
-            await self._async_wake_or_shut_down()
-
-    async def _async_wake_or_shut_down(self) -> None:
-        """Read the current state and act on it."""
-        client = self.coordinator.client
-        # The last poll may be older than another press or a manual shutdown.
-        try:
-            status = await client.async_get_status()
-        except AgentOfflineError:
-            await self.coordinator.async_wake()
-            return
-        if status.shutdown_at is not None:
-            return
-        try:
-            await client.async_shutdown()
-        finally:
-            await self.coordinator.async_refresh()
+            if not self.coordinator.is_ready:
+                await self.coordinator.async_wake()
+            elif self.coordinator.data.shutdown_at is None:
+                await self.coordinator.async_command("shutdown")

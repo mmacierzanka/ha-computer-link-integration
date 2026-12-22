@@ -1,0 +1,318 @@
+"""The connection to one computer and the state that the entities show."""
+
+import asyncio
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from functools import partial
+import itertools
+import logging
+from typing import Any, override
+
+from aiohttp import WSCloseCode, WSMsgType, web
+import wakeonlan
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.json import json_dumps
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import CONF_KEY_HASH, DOMAIN
+from .protocol import (
+    CLOSE_PROTOCOL_ERROR,
+    CLOSE_REPLACED,
+    ProtocolError,
+    parse_message,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+SETUP_GRACE = 60
+RECONNECT_GRACE = 10
+STATUS_TIMEOUT = 10
+RESULT_TIMEOUT = 10
+MAX_CLOCK_DIFFERENCE = timedelta(seconds=2)
+
+COMMAND_ERRORS = {"blocked", "unknown_action", "internal"}
+
+type AgentConfigEntry = ConfigEntry[AgentCoordinator]
+
+
+class NoAnswerError(HomeAssistantError):
+    """The computer isn't connected or didn't confirm a command."""
+
+    def __init__(self, key: str) -> None:
+        """Initialize with the key of the translated message."""
+        super().__init__(translation_domain=DOMAIN, translation_key=key)
+
+
+@dataclass(frozen=True)
+class AgentState:
+    """What the entities show. It outlives a short break in the connection."""
+
+    connected: bool | None = None  # None until it is known after the setup.
+    shutdown_at: datetime | None = None
+    version: str | None = None
+
+
+class Connection:
+    """One WebSocket."""
+
+    def __init__(self, websocket: web.WebSocketResponse) -> None:
+        """Initialize a connection that waits for the first status."""
+        self.websocket = websocket
+        self.ready = False
+        self.command_ids = itertools.count(1)
+        # The result is None when the connection is lost.
+        self.commands: dict[int, asyncio.Future[dict[str, Any] | None]] = {}
+
+
+class AgentCoordinator(DataUpdateCoordinator[AgentState]):
+    """Holds the connection of one computer. Nothing is polled."""
+
+    config_entry: AgentConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: AgentConfigEntry, version: str
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(hass, _LOGGER, name=entry.title, config_entry=entry)
+        self.data = AgentState()
+        self._version = version
+        self._connection: Connection | None = None
+        self._stopped = False
+        self._reported_shutdown_at: datetime | None = None
+        self._shutdown_at: datetime | None = None
+        self._cancel_timer: CALLBACK_TYPE | None = None
+        self._async_disconnect_later(SETUP_GRACE)
+
+    @override
+    async def _async_update_data(self) -> AgentState:
+        """Return the known state when an update is forced."""
+        return self.data
+
+    async def async_handle(
+        self, request: web.Request, websocket: web.WebSocketResponse, key_hash: str
+    ) -> web.WebSocketResponse:
+        """Serve a connection until it ends."""
+        await websocket.prepare(request)
+        if self._stopped or self.config_entry.data.get(CONF_KEY_HASH) != key_hash:
+            await websocket.close(code=WSCloseCode.GOING_AWAY)
+            return websocket
+
+        connection = Connection(websocket)
+        self.async_drop_connection(CLOSE_REPLACED, b"replaced")
+        self._connection = connection
+        failed = False
+        try:
+            async with asyncio.timeout(STATUS_TIMEOUT) as deadline:
+                await websocket.send_str(json_dumps(self._hello()))
+                while self._connection is connection:
+                    message = await websocket.receive()
+                    if message.type is WSMsgType.BINARY:
+                        raise ProtocolError("binary frame")
+                    if message.type is not WSMsgType.TEXT:
+                        break
+                    if self._connection is connection:
+                        self._async_handle_message(connection, message.data)
+                    if connection.ready and not deadline.expired():
+                        deadline.reschedule(None)
+        except (ProtocolError, TimeoutError) as err:
+            _LOGGER.debug("%s broke the protocol: %s", self.name, err or "no status")
+            failed = True
+        except ConnectionError as err:
+            _LOGGER.debug("Lost the connection to %s: %s", self.name, err)
+        finally:
+            # Home Assistant cancels this when the connection breaks: don't await here.
+            self._async_detach(
+                connection,
+                # A missing pong.
+                at_once=isinstance(websocket.exception(), TimeoutError),
+            )
+        if failed:
+            await websocket.close(code=CLOSE_PROTOCOL_ERROR, message=b"protocol_error")
+        return websocket
+
+    def _hello(self) -> dict[str, Any]:
+        """Return the first message."""
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, self.config_entry.entry_id), self.config_entry.entry_id
+        )
+        return {
+            "type": "hello",
+            "version": self._version,
+            "device_path": f"/config/devices/device/{device.id}" if device else None,
+        }
+
+    @callback
+    def _async_handle_message(self, connection: Connection, text: str) -> None:
+        """Handle one message."""
+        message = parse_message(text)
+        match message["type"]:
+            case "status":
+                # First, because the new state can start an automation at once.
+                connection.ready = True
+                self._async_handle_status(message)
+            case "result":
+                command = connection.commands.get(message["id"])
+                if command and not command.done():
+                    command.set_result(message)
+            case "bye":
+                self._async_detach(connection, at_once=True)
+                if message["reason"] == "unpaired":
+                    self._async_unpair()
+
+    @callback
+    def _async_handle_status(self, status: dict[str, Any]) -> None:
+        """Show the new state and remember the MAC address for waking."""
+        reported = status["shutdown"] and status["shutdown"]["at"]
+        # Corrected once for each value, so that the sensor doesn't flicker.
+        if reported != self._reported_shutdown_at:
+            shutdown_at = reported
+            difference = dt_util.utcnow() - status["time"]
+            if reported and abs(difference) > MAX_CLOCK_DIFFERENCE:
+                try:
+                    shutdown_at = (
+                        reported + difference + timedelta(milliseconds=500)
+                    ).replace(microsecond=0)
+                except OverflowError as err:
+                    raise ProtocolError("impossible time") from err
+            self._reported_shutdown_at = reported
+            self._shutdown_at = shutdown_at
+
+        self._async_cancel_timer()
+        self.async_set_updated_data(
+            AgentState(True, self._shutdown_at, status["version"])
+        )
+        entry = self.config_entry
+        if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_MAC: status["mac"]}
+            )
+
+    @callback
+    def _async_unpair(self) -> None:
+        """Delete the key and ask for a new pairing."""
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={
+                key: value for key, value in entry.data.items() if key != CONF_KEY_HASH
+            },
+        )
+        entry.async_start_reauth(self.hass)
+
+    @callback
+    def async_drop_connection(
+        self, code: int = WSCloseCode.GOING_AWAY, message: bytes = b""
+    ) -> None:
+        """Close the connection without waiting: a dead one takes seconds."""
+        if (connection := self._connection) is None:
+            return
+        self._async_detach(connection)
+        self.hass.async_create_background_task(
+            connection.websocket.close(code=code, message=message),
+            f"{DOMAIN} close {self.name}",
+        )
+
+    @callback
+    def async_stop(self, *_: Any) -> None:
+        """Close the connection and accept no other."""
+        self._stopped = True
+        self._async_cancel_timer()
+        self.async_drop_connection()
+
+    @callback
+    def _async_detach(self, connection: Connection, *, at_once: bool = False) -> None:
+        """Stop using a connection. The entities keep their state unless at_once."""
+        if self._connection is not connection:
+            return
+        self._connection = None
+        for command in connection.commands.values():
+            if not command.done():
+                command.set_result(None)
+        if self._stopped:
+            return
+        if at_once:
+            self._async_disconnected()
+        elif self.data.connected and self._cancel_timer is None:
+            self._async_disconnect_later(RECONNECT_GRACE)
+
+    @callback
+    def _async_disconnect_later(self, seconds: int) -> None:
+        self._cancel_timer = async_call_later(
+            self.hass,
+            seconds,
+            HassJob(self._async_disconnected, cancel_on_shutdown=True),
+        )
+
+    @callback
+    def _async_cancel_timer(self) -> None:
+        if self._cancel_timer:
+            self._cancel_timer()
+            self._cancel_timer = None
+
+    @callback
+    def _async_disconnected(self, _now: datetime | None = None) -> None:
+        """Show the computer as off."""
+        self._async_cancel_timer()
+        self.async_set_updated_data(
+            replace(self.data, connected=False, shutdown_at=None)
+        )
+
+    @property
+    def is_ready(self) -> bool:
+        """Return whether a command can be sent now."""
+        return self._connection is not None and self._connection.ready
+
+    async def async_command(self, action: str) -> None:
+        """Send a command and wait until the computer confirms it."""
+        connection = self._connection
+        if connection is None or not connection.ready:
+            raise NoAnswerError("not_connected")
+        command_id = next(connection.command_ids)
+        command = connection.commands[command_id] = self.hass.loop.create_future()
+        result = None
+        try:
+            async with asyncio.timeout(RESULT_TIMEOUT):
+                await connection.websocket.send_str(
+                    json_dumps({"type": "command", "id": command_id, "action": action})
+                )
+                result = await command
+        except (TimeoutError, ConnectionError) as err:
+            _LOGGER.debug("No result from %s: %s", self.name, err)
+        finally:
+            del connection.commands[command_id]
+
+        if result is None:
+            raise NoAnswerError("no_response")
+        if not result["ok"]:
+            code, text = result["error"]["code"], result["error"]["message"]
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=code if code in COMMAND_ERRORS else "command_failed",
+                translation_placeholders={"message": " ".join(text.split())[:200]},
+            )
+
+    async def async_wake(self) -> None:
+        """Send a magic packet to the computer."""
+        entry = self.config_entry
+        if not (mac := entry.data.get(CONF_MAC)):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="no_mac"
+            )
+        address = entry.options.get(CONF_BROADCAST_ADDRESS) or "255.255.255.255"
+        try:
+            await self.hass.async_add_executor_job(
+                partial(wakeonlan.send_magic_packet, mac, ip_address=address)
+            )
+        except OSError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="wake_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
