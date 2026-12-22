@@ -1,11 +1,15 @@
 """Coordinator for the HA PC Agent integration."""
 
 from datetime import timedelta
+from functools import partial
 import logging
 from typing import override
 
+import wakeonlan
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    CONF_BROADCAST_ADDRESS,
     CONF_HOST,
     CONF_PORT,
     CONF_SSL,
@@ -13,7 +17,7 @@ from homeassistant.const import (
     CONF_VERIFY_SSL,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -81,3 +85,23 @@ class AgentCoordinator(DataUpdateCoordinator[AgentStatus | None]):
                 self.config_entry, unique_id=status.mac
             )
         return status
+
+    async def async_wake(self) -> None:
+        """Send a magic packet to the computer."""
+        address = (
+            self.config_entry.data.get(CONF_BROADCAST_ADDRESS) or "255.255.255.255"
+        )
+        try:
+            await self.hass.async_add_executor_job(
+                partial(
+                    wakeonlan.send_magic_packet,
+                    self.config_entry.unique_id,
+                    ip_address=address,
+                )
+            )
+        except OSError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="wake_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
