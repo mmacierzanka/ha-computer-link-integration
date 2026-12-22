@@ -1,19 +1,13 @@
 """Switch that wakes and shuts down the computer."""
 
 from collections.abc import Awaitable, Callable
-from functools import partial
 from typing import Any, override
 
-import wakeonlan
-
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import CONF_BROADCAST_ADDRESS
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import AgentError, AgentOfflineError
-from .const import DOMAIN
 from .coordinator import AgentConfigEntry
 from .entity import AgentEntity
 
@@ -56,20 +50,7 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
         if await self._async_send(self.coordinator.client.async_cancel_shutdown):
             return
 
-        entry = self.coordinator.config_entry
-        address = entry.data.get(CONF_BROADCAST_ADDRESS) or "255.255.255.255"
-        try:
-            await self.hass.async_add_executor_job(
-                partial(
-                    wakeonlan.send_magic_packet, entry.unique_id, ip_address=address
-                )
-            )
-        except OSError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="wake_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+        await self.coordinator.async_wake()
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
