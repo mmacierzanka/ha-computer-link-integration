@@ -48,7 +48,7 @@ The previous token stops working immediately and Home Assistant asks for the new
 
 Home Assistant rejects a certificate it can't verify. Either use a certificate from an authority that Home Assistant trusts, issued for the host name you entered, or turn **Verify the certificate** off. Without verification the connection is still encrypted, but another device on the network could pretend to be the computer and capture the token.
 
-To keep verification on with your own CA or a self-signed certificate, you can also try adding it to Home Assistant with [Additional CA](https://github.com/Athozs/hass-additional-ca), a third-party custom integration. The certificate must still match the host name you entered, and Home Assistant has to be restarted, sometimes twice, before it is trusted.
+To keep verification on with your own CA or a self-signed certificate, you can also try adding it to Home Assistant with [Additional CA](https://github.com/Athozs/hass-additional-ca), a third-party custom integration. Home Assistant then trusts it for all its connections, not only for this computer. The certificate must still match the host name you entered. It is trusted after a restart of Home Assistant, sometimes two, which are needed again after every Home Assistant update.
 
 After turning HTTPS on or off in the agent, change it in Home Assistant with **Reconfigure**. Until then the switch is unknown or unavailable.
 
