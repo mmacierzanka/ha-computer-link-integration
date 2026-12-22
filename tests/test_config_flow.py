@@ -28,6 +28,7 @@ ERRORS = [
         "unexpected_response",
     ),
     ({"status": 400}, "unexpected_response"),
+    ({"status": 409}, "unexpected_response"),
     ({"text": "<html>"}, "unexpected_response"),
     ({"json": {"status": "ok"}}, "unexpected_response"),
     (
@@ -116,6 +117,26 @@ async def test_reauth(
     )
     assert result["reason"] == "reauth_successful"
     assert entry.data == {**DATA, "token": "new"}
+
+
+async def test_no_mac_after_setup(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """A configured computer keeps its MAC when the agent reports none."""
+    agent.answers(mac=None)
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"token": "new"}
+    )
+    assert result["reason"] == "reauth_successful"
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {key: value for key, value in DATA.items() if key != "token"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["token"] == "new"
+    assert entry.unique_id == MAC
 
 
 @pytest.mark.parametrize("token", [{}, {"token": "new"}])

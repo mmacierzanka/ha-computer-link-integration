@@ -51,9 +51,11 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and (
             status := await self._async_check(user_input, errors)
         ):
-            await self.async_set_unique_id(status.mac, raise_on_progress=False)
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(title=status.hostname, data=user_input)
+            if status.mac:
+                await self.async_set_unique_id(status.mac, raise_on_progress=False)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(title=status.hostname, data=user_input)
+            errors["base"] = "no_mac"
 
         return self.async_show_form(
             step_id="user",
@@ -71,11 +73,12 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
             status := await self._async_check({**entry.data, **user_input}, errors)
         ):
             # The same computer has another MAC address on another interface.
-            if status.mac != entry.unique_id:
-                await self.async_set_unique_id(status.mac, raise_on_progress=False)
+            mac = status.mac or entry.unique_id
+            if mac != entry.unique_id:
+                await self.async_set_unique_id(mac, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
             return self.async_update_reload_and_abort(
-                entry, unique_id=status.mac, data_updates=user_input
+                entry, unique_id=mac, data_updates=user_input
             )
 
         current = {key: value for key, value in entry.data.items() if key != CONF_TOKEN}
@@ -123,11 +126,7 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
             data[CONF_SSL],
         )
         try:
-            status = await client.async_get_status()
+            return await client.async_get_status()
         except AgentError as err:
             errors["base"] = err.key
             return None
-        if status.mac is None:
-            errors["base"] = "no_mac"
-            return None
-        return status
