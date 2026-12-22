@@ -2,6 +2,8 @@
 
 Home Assistant custom integration for HA Computer Link (`ha-computer-link` repository). `docs/protocol.md` there is the contract; this repository only implements the Home Assistant side of it. Change the contract first, then the code.
 
+The program and the integration always have the same version number, raised in both repositories together.
+
 ## Fixed names
 
 | What | Value |
