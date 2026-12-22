@@ -1,20 +1,20 @@
-# HA PC Agent integration
+# HA Computer Link integration
 
-Home Assistant integration for [HA PC Agent](https://github.com/mmacierzanka/ha-pc-agent): one switch that wakes your PC with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
+Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link): one switch that wakes your PC with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA PC Agent running on the computer.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link running on the computer.
 
-1. Copy the `custom_components/ha_pc_agent` directory from this repository to `custom_components/ha_pc_agent` in your Home Assistant configuration directory.
+1. Copy the `custom_components/ha_computer_link` directory from this repository to `custom_components/ha_computer_link` in your Home Assistant configuration directory.
 2. Restart Home Assistant.
 
 Installation through HACS is planned.
 
 ## Setup
 
-1. On the computer, open the HA PC Agent settings and create a token.
-2. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA PC Agent**. The computer must be on.
+1. On the computer, open the HA Computer Link settings and create a token.
+2. In Home Assistant, go to **Settings → Devices & services → Add integration** and choose **HA Computer Link**. The computer must be on.
 3. Enter the host name or IP address, the port (8127 by default) and the token. Turn **Use HTTPS** on only if it is on in the agent. Leave **Broadcast address** empty unless the computer is in [another subnet](#waking-doesnt-work).
 
 Give the computer a fixed address in your router, or use its host name. If the address, port or HTTPS setting changes later, choose **Reconfigure** in the menu of the integration entry.

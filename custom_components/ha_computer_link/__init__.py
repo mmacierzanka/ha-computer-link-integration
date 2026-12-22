@@ -1,4 +1,4 @@
-"""The HA PC Agent integration."""
+"""The HA Computer Link integration."""
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant

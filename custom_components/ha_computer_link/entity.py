@@ -1,4 +1,4 @@
-"""Base entity for the HA PC Agent integration."""
+"""Base entity for the HA Computer Link integration."""
 
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity

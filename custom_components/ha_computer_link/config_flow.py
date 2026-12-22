@@ -1,4 +1,4 @@
-"""Config flow for the HA PC Agent integration."""
+"""Config flow for the HA Computer Link integration."""
 
 from collections.abc import Mapping
 from typing import Any, override

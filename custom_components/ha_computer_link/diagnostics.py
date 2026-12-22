@@ -1,4 +1,4 @@
-"""Diagnostics for the HA PC Agent integration."""
+"""Diagnostics for the HA Computer Link integration."""
 
 from dataclasses import asdict
 from typing import Any

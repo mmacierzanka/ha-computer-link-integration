@@ -1,4 +1,4 @@
-"""Coordinator for the HA PC Agent integration."""
+"""Coordinator for the HA Computer Link integration."""
 
 from datetime import timedelta
 from functools import partial

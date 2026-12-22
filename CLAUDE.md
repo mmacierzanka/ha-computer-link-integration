@@ -1,14 +1,14 @@
-# ha-pc-agent-integration
+# ha-computer-link-integration
 
-Home Assistant custom integration for HA PC Agent (`ha-pc-agent` repository). The agent's `docs/api.md` is the contract; this repository only consumes it.
+Home Assistant custom integration for HA Computer Link (`ha-computer-link` repository). The agent's `docs/api.md` is the contract; this repository only consumes it.
 
 ## Fixed names
 
 | What | Value |
 |---|---|
-| Domain | `ha_pc_agent` |
-| Path | `custom_components/ha_pc_agent/` |
-| Integration name | HA PC Agent |
+| Domain | `ha_computer_link` |
+| Path | `custom_components/ha_computer_link/` |
+| Integration name | HA Computer Link |
 | Default port | `8127` |
 
 ## Behavior

@@ -1,4 +1,4 @@
-"""Client for the network API of HA PC Agent."""
+"""Client for the network API of HA Computer Link."""
 
 from dataclasses import dataclass
 from datetime import datetime

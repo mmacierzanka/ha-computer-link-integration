@@ -8,7 +8,7 @@ import aiohttp
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.ha_pc_agent.const import DOMAIN
+from custom_components.ha_computer_link.const import DOMAIN
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -85,7 +85,7 @@ async def test_certificate_verification(
     hass: HomeAssistant, agent: FakeAgent, verify: bool
 ) -> None:
     """The check and polling verify the certificate unless the user turned it off."""
-    component = "custom_components.ha_pc_agent"
+    component = "custom_components.ha_computer_link"
     flow_id = await _start_user_flow(hass)
     with (
         patch(
@@ -237,7 +237,9 @@ def test_translations_have_the_same_keys() -> None:
             return None
         return {key: keys(item) for key, item in value.items()}
 
-    path = Path(__file__).parent.parent / "custom_components/ha_pc_agent/translations"
+    path = (
+        Path(__file__).parent.parent / "custom_components/ha_computer_link/translations"
+    )
     english, polish = (
         json.loads((path / f"{language}.json").read_text()) for language in ("en", "pl")
     )

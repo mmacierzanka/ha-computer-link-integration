@@ -1,4 +1,4 @@
-"""Fixtures for the HA PC Agent tests."""
+"""Fixtures for the HA Computer Link tests."""
 
 from collections.abc import Generator
 from unittest.mock import MagicMock, patch
@@ -8,7 +8,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.ha_pc_agent.const import DOMAIN
+from custom_components.ha_computer_link.const import DOMAIN
 from homeassistant.core import HomeAssistant
 
 MAC = "aa:bb:cc:dd:ee:ff"

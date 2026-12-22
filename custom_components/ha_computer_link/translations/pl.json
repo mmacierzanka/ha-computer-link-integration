@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Zainstaluj HA PC Agent na komputerze i utwórz token w jego ustawieniach. Podczas dodawania komputer musi być włączony.",
+        "description": "Zainstaluj HA Computer Link na komputerze i utwórz token w jego ustawieniach. Podczas dodawania komputer musi być włączony.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -54,7 +54,7 @@
       "cannot_connect": "Komputer nie odpowiada. Sprawdź, czy jest włączony, czy adres i port są poprawne oraz czy zapora przepuszcza połączenie.",
       "invalid_auth": "Komputer odrzucił token.",
       "invalid_certificate": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta.",
-      "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze.",
+      "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA Computer Link. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze.",
       "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi.",
       "invalid_broadcast_address": "Wpisz adres IPv4, na przykład 192.0.2.255, albo zostaw pole puste."
     },
@@ -88,7 +88,7 @@
       "message": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta."
     },
     "unexpected_response": {
-      "message": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze."
+      "message": "Coś odpowiedziało, ale nie tak, jak powinien HA Computer Link. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze."
     },
     "blocked": {
       "message": "Inny program na komputerze blokuje wyłączenie, na przykład aktualizacja systemu. Spróbuj ponownie później."

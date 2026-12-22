@@ -15,7 +15,9 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMockResponse,
 )
 
-from custom_components.ha_pc_agent.diagnostics import async_get_config_entry_diagnostics
+from custom_components.ha_computer_link.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -124,7 +126,7 @@ async def test_off_at_startup(
     assert not [
         record
         for record in caplog.records
-        if record.levelno > logging.DEBUG and "ha_pc_agent" in record.name
+        if record.levelno > logging.DEBUG and "ha_computer_link" in record.name
     ]
 
 

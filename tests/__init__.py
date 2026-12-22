@@ -1,1 +1,1 @@
-"""Tests for the HA PC Agent integration."""
+"""Tests for the HA Computer Link integration."""
