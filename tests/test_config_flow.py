@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import aiohttp
 import pytest
@@ -12,6 +12,7 @@ from custom_components.ha_pc_agent.const import DOMAIN
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .conftest import DATA, MAC, FakeAgent
 
@@ -77,6 +78,31 @@ async def test_user_errors(
     agent.answers()
     result = await hass.config_entries.flow.async_configure(flow_id, DATA)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize("verify", [True, False])
+async def test_certificate_verification(
+    hass: HomeAssistant, agent: FakeAgent, verify: bool
+) -> None:
+    """The check and polling verify the certificate unless the user turned it off."""
+    component = "custom_components.ha_pc_agent"
+    flow_id = await _start_user_flow(hass)
+    with (
+        patch(
+            f"{component}.config_flow.async_get_clientsession",
+            wraps=async_get_clientsession,
+        ) as check,
+        patch(
+            f"{component}.coordinator.async_get_clientsession",
+            wraps=async_get_clientsession,
+        ) as polling,
+    ):
+        await hass.config_entries.flow.async_configure(
+            flow_id, {**DATA, "verify_ssl": verify}
+        )
+        await hass.async_block_till_done()
+    check.assert_called_once_with(hass, verify)
+    polling.assert_called_once_with(hass, verify)
 
 
 async def test_invalid_host(hass: HomeAssistant, agent: FakeAgent) -> None:
