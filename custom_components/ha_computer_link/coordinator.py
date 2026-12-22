@@ -21,7 +21,7 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_KEY_HASH, DOMAIN
+from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
 from .protocol import (
     CLOSE_PROTOCOL_ERROR,
     CLOSE_REPLACED,
@@ -88,6 +88,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._reported_shutdown_at: datetime | None = None
         self._shutdown_at: datetime | None = None
         self._cancel_timer: CALLBACK_TYPE | None = None
+        self._cancel_startup: CALLBACK_TYPE | None = None
         self._async_disconnect_later(SETUP_GRACE)
 
     @override
@@ -162,6 +163,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 if command and not command.done():
                     command.set_result(message)
             case "bye":
+                self._async_cancel_startup()
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
                     self._async_unpair()
@@ -185,6 +187,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             self._shutdown_at = shutdown_at
 
         self._async_cancel_timer()
+        self._async_cancel_startup()
         self.async_set_updated_data(
             AgentState(True, self._shutdown_at, status["version"])
         )
@@ -224,6 +227,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Close the connection and accept no other."""
         self._stopped = True
         self._async_cancel_timer()
+        self._async_cancel_startup()
         self.async_drop_connection()
 
     @callback
@@ -263,6 +267,23 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self.async_set_updated_data(
             replace(self.data, connected=False, shutdown_at=None)
         )
+
+    @callback
+    def _async_cancel_startup(self) -> None:
+        if self._cancel_startup:
+            self._cancel_startup()
+            self._cancel_startup = None
+
+    @callback
+    def _async_startup_over(self, _now: datetime) -> None:
+        """Show the actual state of a computer that didn't connect in time."""
+        self._async_cancel_startup()
+        self.async_update_listeners()
+
+    @property
+    def is_starting(self) -> bool:
+        """Return whether the computer was woken and hasn't connected yet."""
+        return self._cancel_startup is not None and not self.is_ready
 
     @property
     def is_ready(self) -> bool:
@@ -316,3 +337,13 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 translation_key="wake_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+        if self._stopped:
+            return
+        self._async_cancel_startup()
+        if seconds := entry.options.get(CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME):
+            self._cancel_startup = async_call_later(
+                self.hass,
+                seconds,
+                HassJob(self._async_startup_over, cancel_on_shutdown=True),
+            )
+        self.async_update_listeners()

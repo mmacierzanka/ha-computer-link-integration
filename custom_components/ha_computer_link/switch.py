@@ -30,7 +30,9 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
     @property
     @override
     def is_on(self) -> bool | None:
-        """Return whether the computer is on and not about to shut down."""
+        """Return whether the computer is on or starting, not about to shut down."""
+        if self.coordinator.is_starting:
+            return True
         state = self.coordinator.data
         return state.connected and state.shutdown_at is None
 

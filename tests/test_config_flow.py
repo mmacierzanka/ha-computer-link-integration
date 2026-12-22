@@ -25,7 +25,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
+from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -652,10 +652,10 @@ async def test_unpaired_during_reconfigure(
 async def test_options(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:
-    """Only an IPv4 address is accepted, and it can be cleared."""
+    """Only valid values are accepted, and the address can be cleared."""
     await setup(hass, entry)
 
-    async def submit(data: dict[str, str]) -> ConfigFlowResult:
+    async def submit(data: dict[str, Any]) -> ConfigFlowResult:
         result = await hass.config_entries.options.async_init(entry.entry_id)
         return await hass.config_entries.options.async_configure(
             result["flow_id"], data
@@ -665,10 +665,20 @@ async def test_options(
         result = await submit({"broadcast_address": address})
         assert result["errors"] == {"broadcast_address": "invalid_broadcast_address"}
 
+    coordinator = entry.runtime_data
     await submit({"broadcast_address": "192.0.2.255"})
-    assert entry.options == {"broadcast_address": "192.0.2.255"}
+    assert entry.options == {"broadcast_address": "192.0.2.255", "startup_time": 60}
     await submit({})
-    assert entry.options == {}
+    assert entry.options == {"startup_time": 60}
+
+    for seconds in (-1, 601):
+        with pytest.raises(InvalidData):
+            await submit({"startup_time": seconds})
+    for seconds in (0, 600):
+        await submit({"startup_time": seconds})
+        assert entry.options == {"startup_time": seconds}
+    # Changing the options doesn't reload the entry.
+    assert entry.runtime_data is coordinator
 
 
 def test_translations_have_the_same_keys() -> None:

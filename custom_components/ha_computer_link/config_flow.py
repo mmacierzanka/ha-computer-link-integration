@@ -22,18 +22,35 @@ from homeassistant.const import CONF_BROADCAST_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.selector import TextSelector
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+)
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from homeassistant.util.network import is_ipv4_address
 
 from . import PLATFORMS
-from .const import CONF_KEY_HASH, DOMAIN
+from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
 from .pairing import Pairing
 
 BROWSER_TIMEOUT = 10
 OPTIONS_SCHEMA = probatio.Schema(
-    {probatio.Optional(CONF_BROADCAST_ADDRESS): TextSelector()}
+    {
+        probatio.Optional(CONF_BROADCAST_ADDRESS): TextSelector(),
+        probatio.Required(
+            CONF_STARTUP_TIME, default=DEFAULT_STARTUP_TIME
+        ): NumberSelector(
+            NumberSelectorConfig(
+                min=0,
+                max=600,
+                mode=NumberSelectorMode.BOX,
+                unit_of_measurement="s",
+            )
+        ),
+    }
 )
 
 
@@ -215,12 +232,12 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class AgentOptionsFlow(OptionsFlow):
-    """Changes where the magic packet is sent."""
+    """Changes how the computer is woken."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the broadcast address."""
+        """Ask for the broadcast address and the startup time."""
         errors: dict[str, str] = {}
         if user_input is not None:
             address = user_input.get(CONF_BROADCAST_ADDRESS)

@@ -44,13 +44,19 @@ The previous key stops working as soon as the new code is used.
 
 | Entity | Description |
 |---|---|
-| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. |
+| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. After waking it stays on while the computer is starting. |
 | Binary sensor **Connectivity** | On as long as the computer is connected, also during a countdown. |
 | Button **Cancel shutdown** | Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
 | Sensor **Scheduled shutdown** | Time of the pending shutdown, unknown when there is none. |
 
 The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
+
+### Computer startup time
+
+After Home Assistant has sent a Wake-on-LAN packet, the switch stays on for 60 seconds by default, although the computer isn't connected yet. As soon as the computer connects, the switch shows its actual state. If it doesn't connect in that time, the switch goes back to off. The other entities always show the actual state.
+
+To change the time, choose **Configure** at the integration entry and set **Computer startup time**, from 0 to 600 seconds. With 0 the switch always shows the actual state.
 
 ## Limitations
 
