@@ -68,7 +68,7 @@ class PairView(HomeAssistantView):
         """Pair a computer."""
         try:
             data = await self._async_read(request)
-        except ValueError, probatio.Invalid:
+        except ValueError, probatio.Invalid, web.RequestPayloadError:
             return _error(
                 HTTPStatus.BAD_REQUEST, "invalid_request", "Invalid pairing request"
             )
@@ -149,7 +149,10 @@ class ConnectView(HomeAssistantView):
             return _version_error(err)
 
         websocket = web.WebSocketResponse(
-            heartbeat=HEARTBEAT, protocols=(version,), max_msg_size=MAX_MESSAGE_SIZE
+            heartbeat=HEARTBEAT,
+            protocols=(version,),
+            # aiohttp already refuses a message of exactly this size.
+            max_msg_size=MAX_MESSAGE_SIZE + 1,
         )
         if not websocket.can_prepare(request):
             return _error(

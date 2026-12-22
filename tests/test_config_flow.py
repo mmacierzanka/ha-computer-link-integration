@@ -2,13 +2,17 @@
 
 import asyncio
 from collections.abc import Generator
+from datetime import timedelta
 import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.ha_computer_link.const import DOMAIN
 from custom_components.ha_computer_link.pairing import hash_key
@@ -21,6 +25,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
 from .conftest import AGENT_ID, KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 
@@ -133,18 +138,26 @@ async def test_last_step_at_the_same_time(
     await agent.pair(code)
     await hass.async_block_till_done()
 
+    if first == "integration":
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+        await asyncio.sleep(0.05)
     configure = hass.config_entries.flow.async_configure
-    calls = [hass.async_create_task(configure(flow_id)) for _ in range(2)]
+    browser = hass.async_create_task(configure(flow_id))
     await asyncio.sleep(0.05)
-    assert not any(call.done() for call in calls)
+    if first == "browser":
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+        await asyncio.sleep(0.05)
+    assert not browser.done()
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
     slow_setup.set()
-    results = await asyncio.gather(*calls)
+    result = await browser
+    await hass.async_block_till_done()
 
-    assert [result["type"] for result in results] == [
-        FlowResultType.CREATE_ENTRY,
-        FlowResultType.ABORT,
-    ]
-    assert results[1]["reason"] == "added"
+    if first == "browser":
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+    else:
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == "added"
     [entry] = hass.config_entries.async_entries(DOMAIN)
     assert entry.state is ConfigEntryState.LOADED
     assert not hass.config_entries.flow.async_progress()
@@ -174,6 +187,28 @@ async def test_browser_disconnects_while_adding(
     assert entry.state is ConfigEntryState.LOADED
     assert entry.data == {"key_hash": hash_key(key)}
     assert not hass.config_entries.flow.async_progress()
+
+
+@pytest.mark.parametrize("steps", [0, 1, 2, 3, 5, 8, 13, 21])
+async def test_browser_disconnects_while_adding_the_first(
+    hass: HomeAssistant, agent: FakeAgent, steps: int
+) -> None:
+    """Home Assistant never repeats the setup of an integration that was cancelled."""
+    flow_id, code = await _add(hass)
+    key = await agent.pair(code)
+    browser = asyncio.create_task(
+        hass.config_entries.flow.async_configure(flow_id), eager_start=True
+    )
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    browser.cancel()
+    await asyncio.wait({browser})
+
+    with patch("custom_components.ha_computer_link.config_flow.BROWSER_TIMEOUT", 0):
+        await pass_time(hass, 11)
+    [entry] = hass.config_entries.async_entries(DOMAIN)
+    assert entry.state is ConfigEntryState.LOADED
+    await agent.connect(key)
 
 
 async def test_closed_before_the_last_step(
@@ -240,6 +275,18 @@ async def test_invalid_body(
     await _add(hass)
     response = await agent.client.post(
         f"/api/{DOMAIN}/pair", data=body, headers={"Content-Type": content_type}
+    )
+    assert response.status == 400
+    assert (await response.json())["error"]["code"] == "invalid_request"
+
+
+async def test_broken_compression(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """A body that can't be decompressed is a malformed request."""
+    await _add(hass)
+    response = await agent.client.post(
+        f"/api/{DOMAIN}/pair",
+        data=b"broken",
+        headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
     )
     assert response.status == 400
     assert (await response.json())["error"]["code"] == "invalid_request"
