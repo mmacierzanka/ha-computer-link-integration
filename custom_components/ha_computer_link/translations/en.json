@@ -1,65 +1,42 @@
 {
   "config": {
     "step": {
-      "user": {
-        "description": "Install HA Computer Link on the computer and create a token in its settings. The computer must be on while you add it.",
-        "data": {
-          "host": "Host",
-          "port": "Port",
-          "ssl": "Use HTTPS",
-          "verify_ssl": "Verify the certificate",
-          "token": "Token",
-          "broadcast_address": "Broadcast address"
-        },
-        "data_description": {
-          "host": "Host name or IP address of the computer.",
-          "port": "The port from the agent's settings.",
-          "ssl": "Must match the HTTPS setting of the agent.",
-          "verify_ssl": "Used only with HTTPS. Turn it off only for a self-signed certificate on a network you trust: the connection stays encrypted, but another device could pretend to be the computer and capture the token.",
-          "token": "The token created in the agent's settings.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
-        }
-      },
-      "reconfigure": {
-        "description": "Change how Home Assistant reaches the computer, for example after turning HTTPS on in the agent. The computer must be on.",
-        "data": {
-          "host": "Host",
-          "port": "Port",
-          "ssl": "Use HTTPS",
-          "verify_ssl": "Verify the certificate",
-          "token": "Token",
-          "broadcast_address": "Broadcast address"
-        },
-        "data_description": {
-          "host": "Host name or IP address of the computer.",
-          "port": "The port from the agent's settings.",
-          "ssl": "Must match the HTTPS setting of the agent.",
-          "verify_ssl": "Used only with HTTPS. Turn it off only for a self-signed certificate on a network you trust: the connection stays encrypted, but another device could pretend to be the computer and capture the token.",
-          "token": "Leave empty to keep the current token.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
-        }
+      "pair": {
+        "title": "Pair a computer"
       },
       "reauth_confirm": {
-        "title": "New token needed",
-        "description": "{name} no longer accepts the saved token. Create a new token in the agent's settings and enter it here.",
+        "title": "Pair {name} again",
+        "description": "{name} was disconnected in its HA Computer Link settings. Home Assistant can still wake it, but can't shut it down or tell whether it is on.\n\nTo use it again, go to the computer and select **Submit** here to get a pairing code."
+      }
+    },
+    "progress": {
+      "pair": "On the computer, open the HA Computer Link settings and enter:\n\n- the address of this Home Assistant, the same as you open it with, for example `http://homeassistant.local:8123`\n- this code:\n\n# {code}\n\nThe code works once, for 10 minutes. Keep this window open until the computer is paired."
+    },
+    "error": {
+      "code_expired": "The code has expired. Submit again to get a new one.",
+      "too_many_attempts": "A wrong code was entered too many times. Submit again to get a new one."
+    },
+    "abort": {
+      "added": "The computer has been added.",
+      "paired_again": "{name} was already added. It is now paired again and keeps its settings and entities.",
+      "code_expired": "The code has expired. Start again to get a new one.",
+      "too_many_attempts": "A wrong code was entered too many times. Start again to get a new one."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Waking the computer",
         "data": {
-          "token": "Token"
+          "broadcast_address": "Broadcast address"
         },
         "data_description": {
-          "token": "The token created in the agent's settings."
+          "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets."
         }
       }
     },
     "error": {
-      "cannot_connect": "The computer doesn't answer. Check that it is on, the address and port are correct, and its firewall allows the connection.",
-      "invalid_auth": "The computer rejected the token.",
-      "invalid_certificate": "The computer's certificate can't be verified. It is self-signed, expired, or issued for a different host name.",
-      "unexpected_response": "Something answered, but not as HA Computer Link should. Check the port and whether HTTPS is set the same way as in the agent. If they are correct, check the agent's log on the computer.",
-      "no_mac": "The agent reports no network card with a MAC address, so the computer couldn't be woken. Try the address of its Ethernet or Wi-Fi interface.",
       "invalid_broadcast_address": "Enter an IPv4 address, such as 192.0.2.255, or leave the field empty."
-    },
-    "abort": {
-      "already_configured": "This computer is already configured."
     }
   },
   "entity": {
@@ -77,24 +54,40 @@
       }
     }
   },
+  "issues": {
+    "agent_outdated": {
+      "title": "Update HA Computer Link on {name}",
+      "description": "The program on {name} is too old for this version of the integration, so the computer can't connect. Update HA Computer Link on the computer. It connects by itself a few minutes later."
+    },
+    "integration_outdated": {
+      "title": "Update the HA Computer Link integration",
+      "description": "The program on {name} is newer than this version of the integration, so the computer can't connect. Update the HA Computer Link integration and restart Home Assistant."
+    }
+  },
   "exceptions": {
-    "cannot_connect": {
-      "message": "The computer doesn't answer. Check that it is on, the address and port are correct, and its firewall allows the connection."
+    "not_connected": {
+      "message": "The computer isn't connected to Home Assistant. It is off, asleep or has no network connection."
     },
-    "invalid_auth": {
-      "message": "The computer rejected the token."
+    "no_response": {
+      "message": "The computer didn't confirm the command in time. It may still have received it: check its state in a moment."
     },
-    "invalid_certificate": {
-      "message": "The computer's certificate can't be verified. It is self-signed, expired, or issued for a different host name."
+    "no_mac": {
+      "message": "The computer can't be woken, because it hasn't reported the MAC address of its network card yet. Turn it on and let it connect once."
     },
-    "unexpected_response": {
-      "message": "Something answered, but not as HA Computer Link should. Check the port and whether HTTPS is set the same way as in the agent. If they are correct, check the agent's log on the computer."
+    "wake_failed": {
+      "message": "The Wake-on-LAN packet couldn't be sent: {error}"
     },
     "blocked": {
       "message": "Another program on the computer is blocking shutdown, for example a system update. Try again later."
     },
-    "wake_failed": {
-      "message": "The Wake-on-LAN packet couldn't be sent: {error}"
+    "unknown_action": {
+      "message": "The program on the computer doesn't know this command. Update HA Computer Link on the computer."
+    },
+    "internal": {
+      "message": "The computer couldn't carry out the command: {message}"
+    },
+    "command_failed": {
+      "message": "The computer refused the command: {message}"
     }
   }
 }

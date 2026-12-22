@@ -1,140 +1,214 @@
 """Config flow for the HA Computer Link integration."""
 
+import asyncio
 from collections.abc import Mapping
+from contextlib import suppress
+from datetime import datetime
 from typing import Any, override
 
 import probatio
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import (
-    CONF_BROADCAST_ADDRESS,
-    CONF_HOST,
-    CONF_PORT,
-    CONF_SSL,
-    CONF_TOKEN,
-    CONF_VERIFY_SSL,
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
 )
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import (
-    TextSelector,
-    TextSelectorConfig,
-    TextSelectorType,
-)
+from homeassistant.const import CONF_BROADCAST_ADDRESS
+from homeassistant.core import CALLBACK_TYPE, HassJob, callback
+from homeassistant.data_entry_flow import UnknownFlow
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.selector import TextSelector
 from homeassistant.util.network import is_ipv4_address
 
-from .api import AgentClient, AgentError, AgentStatus
-from .const import DEFAULT_PORT, DOMAIN
+from .const import CONF_KEY_HASH, DOMAIN
+from .pairing import Pairing
+from .views import async_register_views
 
-TOKEN_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
-CONNECTION_FIELDS = {
-    probatio.Required(CONF_HOST): TextSelector(),
-    probatio.Required(CONF_PORT, default=DEFAULT_PORT): probatio.Port(),
-    probatio.Required(CONF_SSL, default=False): bool,
-    probatio.Required(CONF_VERIFY_SSL, default=True): bool,
-    probatio.Optional(CONF_BROADCAST_ADDRESS): TextSelector(),
-}
-USER_SCHEMA = probatio.Schema(
-    {**CONNECTION_FIELDS, probatio.Required(CONF_TOKEN): TOKEN_SELECTOR}
+BROWSER_TIMEOUT = 10
+OPTIONS_SCHEMA = probatio.Schema(
+    {probatio.Optional(CONF_BROADCAST_ADDRESS): TextSelector()}
 )
-RECONFIGURE_SCHEMA = probatio.Schema(
-    {**CONNECTION_FIELDS, probatio.Optional(CONF_TOKEN): TOKEN_SELECTOR}
-)
-REAUTH_SCHEMA = probatio.Schema({probatio.Required(CONF_TOKEN): TOKEN_SELECTOR})
 
 
 class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Adds and updates computers."""
+    """Shows a code and waits until a computer uses it."""
+
+    def __init__(self) -> None:
+        """Initialize the flow."""
+        self._pairing: Pairing | None = None
+        self._progress_task: asyncio.Task[Any] | None = None
+        self._reauth_error: str | None = None
+        self._cancel_timer: CALLBACK_TYPE | None = None
+        self._removed = asyncio.Event()
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> AgentOptionsFlow:
+        """Return the flow that changes the options."""
+        return AgentOptionsFlow()
 
     @override
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Add a computer."""
-        errors: dict[str, str] = {}
-        if user_input is not None and (
-            status := await self._async_check(user_input, errors)
-        ):
-            if status.mac:
-                await self.async_set_unique_id(status.mac, raise_on_progress=False)
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(title=status.hostname, data=user_input)
-            errors["base"] = "no_mac"
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, user_input),
-            errors=errors,
-        )
+        return await self.async_step_pair()
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change the address or HTTPS of a computer."""
-        entry = self._get_reconfigure_entry()
-        errors: dict[str, str] = {}
-        # Only an empty token keeps its value, other empty fields are cleared.
-        if user_input is not None and (
-            status := await self._async_check(
-                data := {CONF_TOKEN: entry.data[CONF_TOKEN], **user_input}, errors
-            )
-        ):
-            # The same computer has another MAC address on another interface.
-            mac = status.mac or entry.unique_id
-            if mac != entry.unique_id:
-                await self.async_set_unique_id(mac, raise_on_progress=False)
-                self._abort_if_unique_id_configured()
-            return self.async_update_reload_and_abort(entry, unique_id=mac, data=data)
-
-        current = {key: value for key, value in entry.data.items() if key != CONF_TOKEN}
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(
-                RECONFIGURE_SCHEMA, user_input or current
-            ),
-            errors=errors,
-        )
+        """Pair a computer again, or its replacement."""
+        return await self.async_step_pair()
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """Start after the agent rejected the token."""
+        """Start after the computer was disconnected by its user."""
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the new token."""
-        entry = self._get_reauth_entry()
-        errors: dict[str, str] = {}
-        if user_input is not None and await self._async_check(
-            {**entry.data, **user_input}, errors
-        ):
-            return self.async_update_reload_and_abort(entry, data_updates=user_input)
-
+        """Create a code only when the user is there to use it."""
+        if user_input is not None:
+            self._reauth_error = None
+            return await self.async_step_pair()
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=REAUTH_SCHEMA,
-            description_placeholders={"name": entry.title},
-            errors=errors,
+            description_placeholders={"name": self._get_reauth_entry().title},
+            errors={"base": self._reauth_error} if self._reauth_error else None,
         )
 
-    async def _async_check(
-        self, data: Mapping[str, Any], errors: dict[str, str]
-    ) -> AgentStatus | None:
-        """Return the status of the computer, or fill in the errors."""
-        address = data.get(CONF_BROADCAST_ADDRESS)
-        if address and not is_ipv4_address(address):
-            errors[CONF_BROADCAST_ADDRESS] = "invalid_broadcast_address"
-            return None
-        client = AgentClient(
-            async_get_clientsession(self.hass, data[CONF_VERIFY_SSL]),
-            data[CONF_HOST],
-            data[CONF_PORT],
-            data[CONF_TOKEN],
-            data[CONF_SSL],
+    async def async_step_pair(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the code until it is used or no longer valid."""
+        if self._pairing is None:
+            # Without any entry Home Assistant hasn't run async_setup.
+            async_register_views(self.hass)
+            self._pairing = Pairing(
+                self.hass, self.flow_id, self.context.get("entry_id")
+            )
+            self._progress_task = self.hass.async_create_background_task(
+                asyncio.wait({self._pairing.outcome}), f"{DOMAIN} pairing"
+            )
+        if not self._pairing.outcome.done():
+            code = self._pairing.code
+            return self.async_show_progress(
+                step_id="pair",
+                progress_action="pair",
+                description_placeholders={"code": f"{code[:4]}-{code[4:]}"},
+                progress_task=self._progress_task,
+            )
+        # The next step runs only when someone asks for it. A sleeping phone doesn't.
+        if self._cancel_timer is None:
+            self._cancel_timer = async_call_later(
+                self.hass,
+                BROWSER_TIMEOUT,
+                HassJob(self._async_continue, cancel_on_shutdown=True),
+            )
+        return self.async_show_progress_done(next_step_id="finish")
+
+    async def _async_continue(self, _now: datetime) -> None:
+        """Run the last step in place of the browser."""
+        with suppress(UnknownFlow):
+            await self.hass.config_entries.flow.async_configure(self.flow_id)
+
+    async def async_step_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the result. The browser and the timer may run it at the same time."""
+        assert self._pairing is not None
+        if error := self._pairing.outcome.result():
+            if self.source != SOURCE_REAUTH:
+                return self.async_abort(reason=error)
+            self._async_forget_pairing()
+            self._reauth_error = error
+            return await self.async_step_reauth_confirm()
+
+        if self.source == SOURCE_REAUTH:
+            return self.async_update_and_abort(self._get_reauth_entry())
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(self._get_reconfigure_entry())
+
+        computer = self._pairing.computer
+        assert computer is not None
+        entry = await self.async_set_unique_id(
+            computer.agent_id, raise_on_progress=False
         )
+        if not computer.is_new:
+            return self.async_abort(
+                reason="paired_again",
+                description_placeholders={"name": entry.title if entry else ""},
+            )
+        if entry is None:
+            return self.async_create_entry(
+                title=computer.hostname, data={CONF_KEY_HASH: computer.key_hash}
+            )
+
+        # The other one is adding the entry and removes this flow when it is done,
+        # unless it was the browser and has disconnected meanwhile.
         try:
-            return await client.async_get_status()
-        except AgentError as err:
-            errors["base"] = err.key
-            return None
+            async with asyncio.timeout(BROWSER_TIMEOUT):
+                await self._removed.wait()
+        except TimeoutError:
+            if entry.state is not ConfigEntryState.LOADED:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="added")
+
+    @callback
+    def _async_forget_pairing(self) -> None:
+        """Drop the code and the timer."""
+        if self._cancel_timer:
+            self._cancel_timer()
+            self._cancel_timer = None
+        if self._pairing:
+            self._pairing.async_remove()
+            self._pairing = None
+
+    @callback
+    @override
+    def async_remove(self) -> None:
+        """Clean up after the flow has ended or was closed."""
+        self._removed.set()
+        self._async_forget_pairing()
+        if (
+            self.source == SOURCE_RECONFIGURE
+            and (
+                entry := self.hass.config_entries.async_get_entry(
+                    self.context["entry_id"]
+                )
+            )
+            and entry.state is ConfigEntryState.LOADED
+            and CONF_KEY_HASH not in entry.data
+        ):
+            # Ignored by Home Assistant as long as this flow was open.
+            entry.async_start_reauth(self.hass)
+
+
+class AgentOptionsFlow(OptionsFlow):
+    """Changes where the magic packet is sent."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the broadcast address."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            address = user_input.get(CONF_BROADCAST_ADDRESS)
+            if not address or is_ipv4_address(address):
+                return self.async_create_entry(data=user_input)
+            errors[CONF_BROADCAST_ADDRESS] = "invalid_broadcast_address"
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA,
+                self.config_entry.options if user_input is None else user_input,
+            ),
+            errors=errors,
+        )

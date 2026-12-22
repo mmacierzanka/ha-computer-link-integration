@@ -1,458 +1,664 @@
-"""Tests for polling, the entities and their actions."""
+"""Tests for the connection, the entities and their actions."""
 
 import asyncio
 from datetime import timedelta
 import logging
-from unittest.mock import MagicMock
+from typing import Any
+from unittest.mock import MagicMock, patch
 
-import aiohttp
+from aiohttp import WSMsgType
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
-    AiohttpClientMockResponse,
-)
 
+from custom_components.ha_computer_link.const import DOMAIN
 from custom_components.ha_computer_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from .conftest import AT, MAC, URL, FakeAgent
+from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 
 SWITCH = "switch.my_pc"
-BUTTON = "button.my_pc_cancel_shutdown"
+CANCEL = "button.my_pc_cancel_shutdown"
 SENSOR = "sensor.my_pc_scheduled_shutdown"
 POWER = "button.my_pc_power_button"
 ONLINE = "binary_sensor.my_pc_connectivity"
 
-
-async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-
-async def _poll(hass: HomeAssistant) -> None:
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
-    await hass.async_block_till_done(wait_background_tasks=True)
-
-
-async def _switch(hass: HomeAssistant, action: str) -> None:
-    await hass.services.async_call(
-        "switch", action, {"entity_id": SWITCH}, blocking=True
-    )
-
-
-async def _press(hass: HomeAssistant, entity_id: str) -> None:
-    await hass.services.async_call(
-        "button", "press", {"entity_id": entity_id}, blocking=True
-    )
-
-
-def _states(hass: HomeAssistant) -> tuple[str, ...]:
-    entities = (SWITCH, ONLINE, BUTTON, SENSOR)
-    return tuple(hass.states.get(entity).state for entity in entities)
-
-
+AT = "2026-12-22T20:15:30Z"
+UNKNOWN = ("unknown", "unknown", "unavailable", "unknown")
 ON = ("on", "on", "unavailable", "unknown")
 OFF = ("off", "off", "unavailable", "unknown")
 COUNTDOWN = ("off", "on", "unknown", "2026-12-22T20:15:30+00:00")
 
 
-async def test_turn_off_and_cancel(
+def _states(hass: HomeAssistant) -> tuple[str, ...]:
+    return tuple(
+        hass.states.get(entity).state for entity in (SWITCH, ONLINE, CANCEL, SENSOR)
+    )
+
+
+def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
+    """Start an action of an entity, so that the test can answer the command."""
+    domain, service, entity = {
+        "on": ("switch", "turn_on", SWITCH),
+        "off": ("switch", "turn_off", SWITCH),
+        "cancel": ("button", "press", CANCEL),
+        "power": ("button", "press", POWER),
+    }[action]
+    return hass.async_create_task(
+        hass.services.async_call(domain, service, {"entity_id": entity}, blocking=True)
+    )
+
+
+async def _fails(call: asyncio.Task[None]) -> str:
+    """Return the translation key of the error."""
+    with pytest.raises(HomeAssistantError) as error:
+        await call
+    assert str(error.value) != error.value.translation_key
+    return error.value.translation_key
+
+
+@pytest.fixture
+async def loaded(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> MockConfigEntry:
+    """Return the entry after its setup, before the computer connects."""
+    await setup(hass, entry)
+    return entry
+
+
+async def test_hello(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """Home Assistant speaks first and sends the address of the device page."""
+    websocket = await agent.open()
+    assert websocket.protocol == PROTOCOL
+    [device] = dr.async_entries_for_config_entry(dr.async_get(hass), loaded.entry_id)
+    assert agent.hello == {
+        "type": "hello",
+        "version": "0.2.0",
+        "device_path": f"/config/devices/device/{device.id}",
+    }
+    assert _states(hass) == UNKNOWN
+
+
+async def test_order_of_checks(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """The key comes first, then the entry, the version and the handshake."""
+    await hass.config_entries.async_set_disabled_by(
+        entry.entry_id, ConfigEntryDisabler.USER
+    )
+    assert await async_setup_component(hass, DOMAIN, {})
+    for key in (None, "", "unknown", "ż"):
+        assert await agent.refused(key, "none") == (401, "invalid_key")
+    assert await agent.refused(KEY, "none") == (503, "not_ready")
+
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, None)
+    assert await agent.refused(KEY, "none") == (400, "agent_outdated")
+    assert await agent.refused() == (400, "websocket_blocked")
+
+
+@pytest.mark.parametrize("error", ["agent_outdated", "integration_outdated"])
+async def test_outdated(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, error: str
+) -> None:
+    """Only a computer with a valid key creates a repair issue."""
+    protocol = "ha-computer-link.v" + ("0" if error == "agent_outdated" else "2")
+    issues = ir.async_get(hass).issues
+    await agent.refused("unknown", protocol)
+    assert not issues
+
+    assert await agent.refused(KEY, protocol) == (400, error)
+    [issue] = issues.values()
+    assert issue.translation_key == error
+    assert issue.translation_placeholders == {"name": "my-pc"}
+
+    await agent.open()
+    assert not issues
+    await agent.refused(KEY, protocol)
+    assert len(issues) == 1
+    await hass.config_entries.async_remove(loaded.entry_id)
+    assert not issues
+
+
+async def test_highest_common_version(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A newer agent that still knows this version is accepted."""
+    async with agent.client.ws_connect(
+        f"/api/{DOMAIN}/connect",
+        headers={"Authorization": f"Bearer {KEY}"},
+        protocols=["ha-computer-link.v2", PROTOCOL],
+    ) as websocket:
+        assert websocket.protocol == PROTOCOL
+
+
+async def test_countdown(
     hass: HomeAssistant,
     agent: FakeAgent,
-    entry: MockConfigEntry,
+    loaded: MockConfigEntry,
     magic_packet: MagicMock,
 ) -> None:
     """Turning off starts the countdown, turning on or the button cancels it."""
-    await _setup(hass, entry)
+    await agent.connect()
     assert _states(hass) == ON
 
-    agent.answers(shutdown=AT)
-    await _switch(hass, "turn_off")
-    assert agent.called("POST")
+    for start, cancel in (("off", "on"), ("power", "cancel")):
+        call = _act(hass, start)
+        command = await agent.command()
+        assert command["type"] == "command"
+        assert command["action"] == "shutdown"
+        await agent.status(AT)
+        assert not call.done()
+        await agent.answer(command)
+        await call
+        assert _states(hass) == COUNTDOWN
+
+        call = _act(hass, cancel)
+        command = await agent.command()
+        assert command["action"] == "cancel_shutdown"
+        await agent.status()
+        await agent.answer(command)
+        await call
+        assert _states(hass) == ON
+    assert command["id"] == 4
+    magic_packet.assert_not_called()
+
+
+async def test_unknown_until_connected(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """After the setup the computer has 60 seconds to connect."""
+    assert _states(hass) == UNKNOWN
+    await pass_time(hass, 58)
+    assert _states(hass) == UNKNOWN
+    await pass_time(hass, 61)
+    assert _states(hass) == OFF
+    await agent.connect()
+    assert _states(hass) == ON
+
+
+async def test_connected_after_setup(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The first status ends the waiting."""
+    coordinator = loaded.runtime_data
+    assert coordinator._cancel_timer
+    await agent.connect(at=AT)
     assert _states(hass) == COUNTDOWN
+    assert coordinator._cancel_timer is None
 
-    agent.answers()
-    await _switch(hass, "turn_on")
-    assert agent.called("DELETE")
-    assert _states(hass) == ON
 
-    agent.answers(shutdown=AT)
-    await _poll(hass)
+@pytest.mark.parametrize("close", ["close", "abort"])
+async def test_short_interruption(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    close: str,
+) -> None:
+    """The entities keep the last state for 10 seconds, but nothing can be sent."""
+    websocket = await agent.connect(at=AT)
+    if close == "close":
+        await websocket.close(code=1001)
+    else:
+        websocket._response.connection.transport.abort()
+    await agent.settle()
     assert _states(hass) == COUNTDOWN
-
-    agent.answers()
-    await _press(hass, BUTTON)
-    assert agent.called("DELETE")
-    assert _states(hass) == ON
+    for action in ("off", "cancel"):
+        assert await _fails(_act(hass, action)) == "not_connected"
     magic_packet.assert_not_called()
-
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert entry.state is ConfigEntryState.NOT_LOADED
-
-
-async def test_off_at_startup(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A computer that is off is a normal state and can be woken."""
-    agent.off()
-    await _setup(hass, entry)
-    assert entry.state is ConfigEntryState.LOADED
-    assert _states(hass) == OFF
-
-    await _switch(hass, "turn_off")
-    magic_packet.assert_not_called()
-    await _switch(hass, "turn_on")
-    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
-
-    agent.answers()
-    await _poll(hass)
-    assert _states(hass) == ON
-    agent.off()
-    await _poll(hass)
-    assert _states(hass) == OFF
-
-    assert not [
-        record
-        for record in caplog.records
-        if record.levelno > logging.DEBUG and "ha_computer_link" in record.name
-    ]
-
-
-async def test_turn_on_when_just_gone_off(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-) -> None:
-    """The computer is woken even if the last poll still saw it on."""
-    await _setup(hass, entry)
-    agent.off()
-    await _switch(hass, "turn_on")
-    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
-    assert _states(hass) == OFF
-
-
-async def test_cancel_after_lost_poll(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-) -> None:
-    """A countdown is cancelled even if the last poll got no answer."""
-    agent.answers(shutdown=AT)
-    await _setup(hass, entry)
-    agent.off()
-    await _poll(hass)
-    assert _states(hass) == OFF
-
-    agent.answers()
-    await _switch(hass, "turn_on")
-    assert agent.called("DELETE")
-    assert _states(hass) == ON
-    magic_packet.assert_not_called()
-
-
-async def test_lost_request(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-) -> None:
-    """A lost request to a computer that is on is an error, not success."""
-    await _setup(hass, entry)
-    for method, action in (("post", "turn_off"), ("delete", "turn_on")):
-        agent.fails(method, "shutdown", exc=aiohttp.ServerDisconnectedError())
-        agent.mocker.get(
-            "http://192.0.2.10:8127/v1/status",
-            json={
-                "version": "0.1.0",
-                "hostname": "my-pc",
-                "shutdown": None,
-                "network": None,
-            },
-        )
-        with pytest.raises(HomeAssistantError) as error:
-            await _switch(hass, action)
-        assert error.value.translation_key == "cannot_connect"
-    magic_packet.assert_not_called()
-
-
-async def test_power_button(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-) -> None:
-    """The button acts on the current state, not on the last poll."""
-    agent.off()
-    await _setup(hass, entry)
-    await _press(hass, POWER)
-    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
-    assert not agent.called("POST")
-
-    magic_packet.reset_mock()
-    agent.answers()
-    await _press(hass, POWER)
-    assert agent.called("POST")
-
-    agent.answers(shutdown=AT)
-    await _press(hass, POWER)
-    assert not agent.called("POST")
-    assert not agent.called("DELETE")
-    magic_packet.assert_not_called()
-
-    agent.off()
-    await _press(hass, POWER)
+    await _act(hass, "power")
     magic_packet.assert_called_once()
+
+    await pass_time(hass, 8)
+    # The button shows when it was pressed.
+    assert _states(hass)[:2] == COUNTDOWN[:2]
+    # A connection without a status changes nothing.
+    websocket = await agent.open()
+    await websocket.close()
+    await agent.settle()
+
+    await agent.connect()
+    await pass_time(hass, 12)
+    assert _states(hass) == ON
+    await agent.websocket.close(code=1001)
+    await agent.settle()
+    await pass_time(hass, 11)
+    assert _states(hass) == OFF
+
+
+@pytest.mark.parametrize("reason", ["shutdown", "sleep", "unpaired", "added_later"])
+async def test_bye(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    reason: str,
+) -> None:
+    """The computer is off at once and can be woken."""
+    await agent.connect(at=AT)
+    # What comes after it doesn't count.
+    await agent.websocket.send_json({"type": "bye", "reason": reason})
+    await agent.status()
+    await agent.websocket.close()
+    assert _states(hass) == OFF
+    assert ("key_hash" in loaded.data) == (reason != "unpaired")
+    await _act(hass, "on")
+    magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
+    if reason == "unpaired":
+        assert await agent.refused() == (401, "invalid_key")
+
+
+async def test_missing_pong(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A dead connection means that the computer is off."""
+    with patch("custom_components.ha_computer_link.views.HEARTBEAT", 0.1):
+        await agent.open(autoping=False)
+    await agent.status()
+    assert _states(hass) == ON
+    assert (await agent.websocket.receive(timeout=1)).type is WSMsgType.PING
+    assert _states(hass) == ON
+    await asyncio.sleep(0.1)
+    assert _states(hass) == OFF
+
+
+async def test_second_connection(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The new connection wins and the state stays."""
+    old = await agent.connect(at=AT)
+    call = _act(hass, "off")
+    await agent.command()
+
+    new = await agent.open()
+    assert await _fails(call) == "no_response"
+    message = await old.receive(timeout=1)
+    assert message.type is WSMsgType.CLOSE
+    assert (message.data, message.extra) == (4000, "replaced")
+    assert _states(hass) == COUNTDOWN
+    # No command before the first status.
+    assert await _fails(_act(hass, "off")) == "not_connected"
+
+    await agent.status()
+    assert _states(hass) == ON
+    await pass_time(hass, 11)
+    assert _states(hass) == ON
+    assert not new.closed
+
+
+async def test_second_connection_without_status(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A new connection that says nothing doesn't keep the computer on."""
+    await agent.connect()
+    websocket = await agent.open()
+    await pass_time(hass, 11)
+    assert _states(hass) == OFF
+    message = await websocket.receive(timeout=1)
+    assert (message.data, message.extra) == (4001, "protocol_error")
 
 
 @pytest.mark.parametrize(
-    ("status", "key"), [(401, "invalid_auth"), (500, "unexpected_response")]
+    "message",
+    [
+        "{",
+        "[]",
+        "{}",
+        '{"type": 1}',
+        '{"type": "bye"}',
+        '{"type": "bye", "reason": null}',
+        '{"type": "result", "id": 1}',
+        '{"type": "result", "id": 0, "ok": true}',
+        '{"type": "result", "id": "1", "ok": true}',
+        '{"type": "result", "id": 1, "ok": false}',
+        '{"type": "result", "id": 1, "ok": false, "error": {"code": "x"}}',
+        b"{}",
+        {"time": None},
+        {"time": "yesterday"},
+        {"time": "2026-12-22T20:15:30"},
+        {"time": "2026-12-22T20:15:30+01:00"},
+        {"version": 1},
+        {"hostname": None},
+        {"shutdown": {}},
+        {"shutdown": {"at": None}},
+        {"shutdown": {"at": "9999-12-31T23:59:59Z"}, "time": "2000-01-01T00:00:00Z"},
+        {"shutdown": AT},
+        {"mac": ""},
+        {"mac": "AA:BB:CC:DD:EE:FF"},
+        {"mac": f"{MAC}\n"},
+    ],
 )
-async def test_power_button_unknown_state(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-    status: int,
-    key: str,
+async def test_protocol_error(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, message: Any
 ) -> None:
-    """Nothing is sent when the state can't be read."""
-    await _setup(hass, entry)
-    agent.fails(status=status)
-    with pytest.raises(HomeAssistantError) as error:
-        await _press(hass, POWER)
-    assert error.value.translation_key == key
-    assert not agent.called("POST")
-    magic_packet.assert_not_called()
-
-    agent.answers()
-    await _press(hass, POWER)
-    assert agent.called("POST")
-
-
-async def test_simultaneous_wakes(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-) -> None:
-    """Presses during a wake are ignored, even if the computer starts meanwhile."""
-    agent.off()
-    await _setup(hass, entry)
-
-    async def no_answer(method: str, url: object, data: object):
-        await asyncio.sleep(0.05)  # Long enough for the other presses to arrive.
-        return AiohttpClientMockResponse(method, url, exc=TimeoutError())
-
-    agent.fails(side_effect=no_answer)
-    # From now on the computer answers.
-    magic_packet.side_effect = lambda *args, **kwargs: agent.answers()
-    await asyncio.gather(*(_press(hass, POWER) for _ in range(10)))
-    magic_packet.assert_called_once()
-    assert not agent.called("POST")
-
-    await _press(hass, POWER)
-    assert agent.called("POST")
-    magic_packet.assert_called_once()
-
-
-async def test_cancel_during_power_press(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
-) -> None:
-    """The cancel button neither waits for the power button nor is ignored."""
-    agent.answers(shutdown=AT)
-    await _setup(hass, entry)
-    started, finish = asyncio.Event(), asyncio.Event()
-
-    async def hang(method: str, url: object, data: object):
-        started.set()
-        await finish.wait()
-        return AiohttpClientMockResponse(method, url, exc=TimeoutError())
-
-    agent.fails(side_effect=hang)
-    press = hass.async_create_task(_press(hass, POWER))
-    await started.wait()
-    agent.answers()
-    async with asyncio.timeout(1):
-        await _press(hass, BUTTON)
-    assert agent.called("DELETE")
-    assert not press.done()
-    finish.set()
-    await press
-
-
-@pytest.mark.parametrize("with_switch", [False, True])
-async def test_simultaneous_shutdowns(
-    hass: HomeAssistant,
-    agent: FakeAgent,
-    entry: MockConfigEntry,
-    magic_packet: MagicMock,
-    with_switch: bool,
-) -> None:
-    """Many requests at once give one countdown that isn't extended."""
-    await _setup(hass, entry)
-    deadline: str | None = None
-    posts = 0
-
-    async def answer(method: str, url: object, data: object):
-        """Behave like the agent: the first deadline wins."""
-        nonlocal deadline, posts
-        await asyncio.sleep(0)
-        if method.upper() == "POST":
-            posts += 1
-            scheduled = deadline is not None
-            deadline = deadline or f"2026-12-22T20:15:{29 + posts}Z"
-            result = AiohttpClientMockResponse(
-                method, url, status=200 if scheduled else 202, json={"at": deadline}
-            )
-        else:
-            result = AiohttpClientMockResponse(
-                method,
-                url,
-                json={
-                    "version": "0.1.0",
-                    "hostname": "my-pc",
-                    "shutdown": {"at": deadline} if deadline else None,
-                    "network": None,
-                },
-            )
-        await asyncio.sleep(0)
-        return result
-
-    agent.mocker.clear_requests()
-    agent.mocker.get(f"{URL}/status", side_effect=answer)
-    agent.mocker.post(f"{URL}/shutdown", side_effect=answer)
-
-    presses = [_press(hass, POWER) for _ in range(10)]
-    if with_switch:
-        await asyncio.gather(_switch(hass, "turn_off"), *presses)
+    """An invalid message ends the connection."""
+    websocket = await agent.connect()
+    if isinstance(message, dict):
+        await agent.status(**message)
+    elif isinstance(message, bytes):
+        await websocket.send_bytes(message)
     else:
-        await asyncio.gather(*presses)
+        await websocket.send_str(message)
+    assert (await websocket.receive(timeout=1)).data == 4001
+    assert _states(hass) == ON
+    assert await _fails(_act(hass, "off")) == "not_connected"
 
-    # At most one request from each entity.
-    assert 1 <= posts <= 1 + with_switch
-    assert deadline == AT
-    assert _states(hass) == COUNTDOWN
-    assert not agent.called("DELETE")
+
+async def test_too_large_message(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The limit is 32 KiB."""
+    websocket = await agent.connect()
+    await agent.send(type="added_later", text="x" * 32000)
+    assert not websocket.closed
+    await agent.send(type="added_later", text="x" * 33000)
+    assert (await websocket.receive(timeout=1)).data == 1009
+
+
+async def test_ignored_messages(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """Unknown types and late results change nothing."""
+    await agent.connect()
+    await agent.send(type="added_later", reason=1)
+    await agent.send(type="result", id=99, ok=True)
+    call = _act(hass, "off")
+    await agent.answer(await agent.command())
+    await call
+    assert _states(hass) == ON
+
+
+@pytest.mark.parametrize("action", ["off", "power", "on"])
+async def test_no_connection(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    action: str,
+) -> None:
+    """Turning off fails at once, the others wake the computer."""
+    if action == "off":
+        assert await _fails(_act(hass, action)) == "not_connected"
+        magic_packet.assert_not_called()
+    else:
+        await _act(hass, action)
+        magic_packet.assert_called_once()
+    # Nothing was kept for later.
+    await agent.connect()
+    with pytest.raises(TimeoutError):
+        await agent.websocket.receive(timeout=0.1)
+
+
+@pytest.mark.parametrize("how", ["silence", "broken", "bye", "reload"])
+@pytest.mark.parametrize("action", ["off", "power", "on"])
+async def test_no_result(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    action: str,
+    how: str,
+) -> None:
+    """A command without a result fails after 10 seconds or with the connection."""
+    websocket = await agent.connect()
+    call = _act(hass, action)
+    command = await agent.command()
+    if how == "silence":
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=9))
+        await asyncio.sleep(0.01)
+        assert not call.done()
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+    elif how == "broken":
+        websocket._response.connection.transport.abort()
+    elif how == "bye":
+        await agent.bye("sleep")
+    else:
+        await hass.config_entries.async_reload(loaded.entry_id)
+
+    async with asyncio.timeout(1):
+        if action == "on":
+            await call
+            magic_packet.assert_called_once()
+        else:
+            assert await _fails(call) == "no_response"
+            magic_packet.assert_not_called()
+
+    if how == "silence":
+        # The late result belongs to no command.
+        await agent.answer(command)
+        call = _act(hass, "off")
+        await agent.answer(await agent.command())
+        await call
+
+
+@pytest.mark.parametrize(
+    ("code", "key", "text"),
+    [
+        ("blocked", "blocked", "blocking shutdown"),
+        ("unknown_action", "unknown_action", "Update HA Computer Link"),
+        ("internal", "internal", "the reason"),
+        ("added_later", "command_failed", "the reason"),
+    ],
+)
+async def test_refused_command(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    code: str,
+    key: str,
+    text: str,
+) -> None:
+    """An error of the computer is shown and doesn't wake it."""
+    await agent.connect()
+    for action in ("off", "on"):
+        call = _act(hass, action)
+        await agent.answer(
+            await agent.command(),
+            {"code": code, "message": "the\r\nreason " + "x" * 500},
+        )
+        with pytest.raises(HomeAssistantError, match=text) as error:
+            await call
+        assert error.value.translation_key == key
+        assert len(error.value.translation_placeholders["message"]) == 200
     magic_packet.assert_not_called()
+
+
+async def test_power_button_during_countdown(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """The power button neither cancels nor extends a countdown."""
+    await agent.connect(at=AT)
+    await _act(hass, "power")
+    magic_packet.assert_not_called()
+    with pytest.raises(TimeoutError):
+        await agent.websocket.receive(timeout=0.1)
+
+
+async def test_simultaneous_presses(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """Presses during an unfinished one are ignored, other entities don't wait."""
+    await agent.connect()
+    presses = [_act(hass, "power") for _ in range(10)]
+    command = await agent.command()
+    switch = _act(hass, "off")
+    second = await agent.command()
+    await agent.answer(command)
+    await agent.answer(second)
+    await asyncio.gather(switch, *presses)
+    with pytest.raises(TimeoutError):
+        await agent.websocket.receive(timeout=0.1)
+
+
+async def test_mac(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """The last known address is stored without a reload."""
+    hass.config_entries.async_update_entry(
+        entry, data={"key_hash": entry.data["key_hash"]}
+    )
+    await setup(hass, entry)
+    assert await _fails(_act(hass, "on")) == "no_mac"
+
+    await agent.connect(mac=None)
+    assert "mac" not in entry.data
+    await agent.status(mac="aa:bb:cc:dd:ee:00")
+    await agent.status(mac=None)
+    await agent.bye("shutdown")
+    await _act(hass, "power")
+    magic_packet.assert_called_once_with(
+        "aa:bb:cc:dd:ee:00", ip_address="255.255.255.255"
+    )
 
 
 async def test_wake_in_another_subnet(
     hass: HomeAssistant,
     agent: FakeAgent,
-    entry: MockConfigEntry,
+    loaded: MockConfigEntry,
     magic_packet: MagicMock,
 ) -> None:
-    """The packet goes to the configured broadcast address."""
+    """The packet goes to the address from the options."""
     hass.config_entries.async_update_entry(
-        entry, data={**entry.data, "broadcast_address": "198.51.100.255"}
+        loaded, options={"broadcast_address": "198.51.100.255"}
     )
-    agent.off()
-    await _setup(hass, entry)
-    await _switch(hass, "turn_on")
+    await _act(hass, "on")
     magic_packet.assert_called_once_with(MAC, ip_address="198.51.100.255")
 
 
 async def test_wake_failed(
     hass: HomeAssistant,
     agent: FakeAgent,
-    entry: MockConfigEntry,
+    loaded: MockConfigEntry,
     magic_packet: MagicMock,
 ) -> None:
     """A packet that can't be sent is reported."""
-    agent.off()
-    await _setup(hass, entry)
     magic_packet.side_effect = OSError("Network is unreachable")
     with pytest.raises(HomeAssistantError, match="Network is unreachable"):
-        await _switch(hass, "turn_on")
+        await _act(hass, "on")
 
 
-async def test_blocked(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+async def test_clocks(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
-    """A blocked shutdown gives a translated error."""
-    await _setup(hass, entry)
-    agent.fails("post", "shutdown", status=409)
-    agent.mocker.get("http://192.0.2.10:8127/v1/status", exc=TimeoutError())
-    with pytest.raises(HomeAssistantError) as error:
-        await _switch(hass, "turn_off")
-    assert error.value.translation_key == "blocked"
-    assert "blocking shutdown" in str(error.value)
+    """The time is corrected once for each new value, and only when needed."""
+
+    async def shown(shutdown: str, ahead: float) -> str:
+        time = dt_util.utcnow() + timedelta(seconds=ahead)
+        await agent.status(shutdown, time=time.isoformat())
+        return hass.states.get(SENSOR).state
+
+    await agent.connect()
+    assert await shown(AT, 1.5) == "2026-12-22T20:15:30+00:00"
+    assert await shown(AT, 60) == "2026-12-22T20:15:30+00:00"
+    assert await shown("2026-12-22T20:16:30Z", 60) == "2026-12-22T20:15:30+00:00"
+    assert await shown("2026-12-22T20:16:30Z", 0) == "2026-12-22T20:15:30+00:00"
+    assert await shown("2026-12-22T20:14:30Z", -60) == "2026-12-22T20:15:30+00:00"
+    await agent.status("2026-12-22T20:15:30.123456789Z")
+    assert hass.states.get(SENSOR).state == "2026-12-22T20:15:30+00:00"
 
 
-async def test_mac_update(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+@pytest.mark.parametrize("how", ["reload", "disable", "remove", "stop"])
+async def test_closed_by_home_assistant(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, how: str
 ) -> None:
-    """The stored MAC follows the computer and survives a status without one."""
-    await _setup(hass, entry)
-    agent.answers(mac="AA:BB:CC:DD:EE:00")
-    await _poll(hass)
-    assert entry.unique_id == "aa:bb:cc:dd:ee:00"
+    """The agent learns that it should connect again."""
+    websocket = await agent.connect()
+    entries = hass.config_entries
+    if how == "reload":
+        await entries.async_reload(loaded.entry_id)
+    elif how == "disable":
+        await entries.async_set_disabled_by(loaded.entry_id, ConfigEntryDisabler.USER)
+    elif how == "remove":
+        await entries.async_remove(loaded.entry_id)
+    else:
+        hass.bus.async_fire("homeassistant_stop")
+        await hass.async_block_till_done()
+    assert (await websocket.receive(timeout=1)).data == 1001
 
-    agent.answers(mac=None)
-    await _poll(hass)
-    assert entry.unique_id == "aa:bb:cc:dd:ee:00"
+    if how == "reload":
+        assert loaded.state is ConfigEntryState.LOADED
+        await agent.connect()
+        assert _states(hass) == ON
+    elif how == "disable":
+        assert await agent.refused() == (503, "not_ready")
+    elif how == "remove":
+        assert await agent.refused() == (401, "invalid_key")
+
+
+async def test_unloaded_during_handshake(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A connection opened at the moment of unloading isn't used."""
+    loaded.runtime_data.async_stop()
+    with pytest.raises(TypeError):
+        await agent.open()
+    assert agent.websocket.close_code == 1001
+
+
+async def test_nothing_is_logged(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A computer that comes and goes is normal, and the key is never logged."""
+    caplog.set_level(logging.DEBUG)
+    await agent.connect()
+    await agent.bye("shutdown")
+    await agent.connect()
+    await agent.send(type=None)
+    await agent.websocket.receive(timeout=1)
+    records = [record for record in caplog.records if DOMAIN in record.name]
+    assert records
+    assert all(record.levelno == logging.DEBUG for record in records)
+    server = [record for record in caplog.records if "asyncio" not in record.name]
+    assert not any(KEY in record.getMessage() for record in server)
+
+
+async def test_forced_update(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """An update forced by the user changes nothing."""
+    await agent.connect()
+    await loaded.runtime_data.async_refresh()
     assert _states(hass) == ON
 
 
-@pytest.mark.parametrize("during", ["setup", "polling"])
-async def test_token_rejected(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry, during: str
-) -> None:
-    """A rejected token starts reauthentication."""
-    if during == "polling":
-        await _setup(hass, entry)
-    agent.fails(status=401)
-    if during == "polling":
-        await _poll(hass)
-        assert hass.states.get(SWITCH).state == "unknown"
-        assert hass.states.get(ONLINE).state == "on"
-    else:
-        await _setup(hass, entry)
-
-    flows = hass.config_entries.flow.async_progress()
-    assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
-
-
-async def test_wrong_protocol(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
-) -> None:
-    """An agent switched to HTTPS is a problem to report, not a computer that is off."""
-    agent.off()
-    await _setup(hass, entry)
-    assert hass.states.get(ONLINE).state == "off"
-    agent.fails(status=400)
-    await _poll(hass)
-    assert hass.states.get(SWITCH).state == "unknown"
-    assert hass.states.get(ONLINE).state == "on"
-
-    await hass.config_entries.async_reload(entry.entry_id)
-    assert entry.state is ConfigEntryState.SETUP_RETRY
-    assert "HTTPS" in entry.reason
-
-
 async def test_diagnostics(
-    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
-    """Diagnostics don't reveal the token, address or identity."""
+    """Diagnostics don't reveal the key, addresses or identity."""
     hass.config_entries.async_update_entry(
-        entry, data={**entry.data, "broadcast_address": "198.51.100.255"}
+        loaded, options={"broadcast_address": "198.51.100.255"}
     )
-    await _setup(hass, entry)
-    text = str(await async_get_config_entry_diagnostics(hass, entry))
-    assert "0.1.0" in text
-    for private in ("secret", "192.0.2.10", "198.51.100.255", MAC, "my-pc"):
+    await agent.connect(at=AT)
+    text = str(await async_get_config_entry_diagnostics(hass, loaded))
+    assert "0.2.0" in text
+    for private in (
+        KEY,
+        loaded.data["key_hash"],
+        loaded.unique_id,
+        "198.51.100.255",
+        MAC,
+        "my-pc",
+    ):
         assert private not in text

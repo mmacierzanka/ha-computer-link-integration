@@ -1,65 +1,42 @@
 {
   "config": {
     "step": {
-      "user": {
-        "description": "Zainstaluj HA Computer Link na komputerze i utwórz token w jego ustawieniach. Podczas dodawania komputer musi być włączony.",
-        "data": {
-          "host": "Host",
-          "port": "Port",
-          "ssl": "Używaj HTTPS",
-          "verify_ssl": "Weryfikuj certyfikat",
-          "token": "Token",
-          "broadcast_address": "Adres rozgłoszeniowy"
-        },
-        "data_description": {
-          "host": "Nazwa hosta lub adres IP komputera.",
-          "port": "Port z ustawień agenta.",
-          "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
-          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
-          "token": "Token utworzony w ustawieniach agenta.",
-          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
-        }
-      },
-      "reconfigure": {
-        "description": "Zmień sposób łączenia się Home Assistanta z komputerem, na przykład po włączeniu HTTPS w agencie. Komputer musi być włączony.",
-        "data": {
-          "host": "Host",
-          "port": "Port",
-          "ssl": "Używaj HTTPS",
-          "verify_ssl": "Weryfikuj certyfikat",
-          "token": "Token",
-          "broadcast_address": "Adres rozgłoszeniowy"
-        },
-        "data_description": {
-          "host": "Nazwa hosta lub adres IP komputera.",
-          "port": "Port z ustawień agenta.",
-          "ssl": "Musi być zgodne z ustawieniem HTTPS w agencie.",
-          "verify_ssl": "Dotyczy tylko HTTPS. Wyłącz tylko przy certyfikacie samopodpisanym w zaufanej sieci: połączenie nadal jest szyfrowane, ale inne urządzenie może podszyć się pod komputer i przechwycić token.",
-          "token": "Pozostaw puste, aby zachować obecny token.",
-          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
-        }
+      "pair": {
+        "title": "Sparuj komputer"
       },
       "reauth_confirm": {
-        "title": "Potrzebny nowy token",
-        "description": "{name} nie przyjmuje już zapisanego tokenu. Utwórz nowy token w ustawieniach agenta i wpisz go tutaj.",
+        "title": "Sparuj ponownie: {name}",
+        "description": "Komputer {name} został rozłączony w swoich ustawieniach HA Computer Link. Home Assistant nadal może go wybudzić, ale nie może go wyłączyć ani sprawdzić, czy działa.\n\nAby znów go używać, podejdź do komputera i wybierz tutaj **Zatwierdź**, a zobaczysz kod parowania."
+      }
+    },
+    "progress": {
+      "pair": "Na komputerze otwórz ustawienia HA Computer Link i wpisz:\n\n- adres tego Home Assistanta, ten sam, pod którym go otwierasz, na przykład `http://homeassistant.local:8123`\n- ten kod:\n\n# {code}\n\nKod działa raz, przez 10 minut. Nie zamykaj tego okna, dopóki komputer nie zostanie sparowany."
+    },
+    "error": {
+      "code_expired": "Kod stracił ważność. Zatwierdź ponownie, aby dostać nowy.",
+      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zatwierdź ponownie, aby dostać nowy."
+    },
+    "abort": {
+      "added": "Komputer został dodany.",
+      "paired_again": "Komputer {name} był już dodany. Jest teraz sparowany na nowo i zachowuje swoje ustawienia i encje.",
+      "code_expired": "Kod stracił ważność. Zacznij od nowa, aby dostać nowy.",
+      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zacznij od nowa, aby dostać nowy."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Wybudzanie komputera",
         "data": {
-          "token": "Token"
+          "broadcast_address": "Adres rozgłoszeniowy"
         },
         "data_description": {
-          "token": "Token utworzony w ustawieniach agenta."
+          "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety."
         }
       }
     },
     "error": {
-      "cannot_connect": "Komputer nie odpowiada. Sprawdź, czy jest włączony, czy adres i port są poprawne oraz czy zapora przepuszcza połączenie.",
-      "invalid_auth": "Komputer odrzucił token.",
-      "invalid_certificate": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta.",
-      "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA Computer Link. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze.",
-      "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi.",
       "invalid_broadcast_address": "Wpisz adres IPv4, na przykład 192.0.2.255, albo zostaw pole puste."
-    },
-    "abort": {
-      "already_configured": "Ten komputer jest już skonfigurowany."
     }
   },
   "entity": {
@@ -77,24 +54,40 @@
       }
     }
   },
+  "issues": {
+    "agent_outdated": {
+      "title": "Zaktualizuj HA Computer Link na komputerze {name}",
+      "description": "Program na komputerze {name} jest za stary dla tej wersji integracji, więc komputer nie może się połączyć. Zaktualizuj HA Computer Link na komputerze. Po kilku minutach połączy się sam."
+    },
+    "integration_outdated": {
+      "title": "Zaktualizuj integrację HA Computer Link",
+      "description": "Program na komputerze {name} jest nowszy niż ta wersja integracji, więc komputer nie może się połączyć. Zaktualizuj integrację HA Computer Link i uruchom ponownie Home Assistanta."
+    }
+  },
   "exceptions": {
-    "cannot_connect": {
-      "message": "Komputer nie odpowiada. Sprawdź, czy jest włączony, czy adres i port są poprawne oraz czy zapora przepuszcza połączenie."
+    "not_connected": {
+      "message": "Komputer nie jest połączony z Home Assistantem. Jest wyłączony, uśpiony albo nie ma sieci."
     },
-    "invalid_auth": {
-      "message": "Komputer odrzucił token."
+    "no_response": {
+      "message": "Komputer nie potwierdził polecenia na czas. Mógł je jednak otrzymać: sprawdź za chwilę jego stan."
     },
-    "invalid_certificate": {
-      "message": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta."
+    "no_mac": {
+      "message": "Nie można wybudzić komputera, bo nie podał jeszcze adresu MAC swojej karty sieciowej. Włącz go i pozwól mu raz się połączyć."
     },
-    "unexpected_response": {
-      "message": "Coś odpowiedziało, ale nie tak, jak powinien HA Computer Link. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie. Jeśli są poprawne, sprawdź dziennik agenta na komputerze."
+    "wake_failed": {
+      "message": "Nie udało się wysłać pakietu Wake-on-LAN: {error}"
     },
     "blocked": {
       "message": "Inny program na komputerze blokuje wyłączenie, na przykład aktualizacja systemu. Spróbuj ponownie później."
     },
-    "wake_failed": {
-      "message": "Nie udało się wysłać pakietu Wake-on-LAN: {error}"
+    "unknown_action": {
+      "message": "Program na komputerze nie zna tego polecenia. Zaktualizuj HA Computer Link na komputerze."
+    },
+    "internal": {
+      "message": "Komputer nie mógł wykonać polecenia: {message}"
+    },
+    "command_failed": {
+      "message": "Komputer odrzucił polecenie: {message}"
     }
   }
 }

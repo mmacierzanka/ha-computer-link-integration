@@ -25,22 +25,12 @@ async def async_setup_entry(
 
 
 class OnlineBinarySensor(AgentEntity, BinarySensorEntity):
-    """Whether the computer answers, also during a countdown."""
+    """Whether the computer is connected, also during a countdown."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     @property
     @override
-    def available(self) -> bool:
-        """Return True, because no answer means offline."""
-        return True
-
-    @property
-    @override
-    def is_on(self) -> bool:
-        """Return whether the computer answers."""
-        # A failed update means a wrong answer, no answer is a successful None.
-        return (
-            not self.coordinator.last_update_success
-            or self.coordinator.data is not None
-        )
+    def is_on(self) -> bool | None:
+        """Return whether the computer is connected."""
+        return self.coordinator.data.connected
