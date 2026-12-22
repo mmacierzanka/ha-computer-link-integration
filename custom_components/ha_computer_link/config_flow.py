@@ -11,6 +11,7 @@ import probatio
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
+    SOURCE_USER,
     ConfigEntry,
     ConfigEntryState,
     ConfigFlow,
@@ -106,7 +107,9 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
                 progress_task=self._progress_task,
             )
         # The next step runs only when someone asks for it. A sleeping phone doesn't.
-        if self._cancel_timer is None:
+        # A failed attempt to add a computer waits, so that it can show the reason.
+        failed = self._pairing.outcome.result() is not None
+        if self._cancel_timer is None and not (failed and self.source == SOURCE_USER):
             self._cancel_timer = async_call_later(
                 self.hass,
                 BROWSER_TIMEOUT,

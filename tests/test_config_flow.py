@@ -297,6 +297,18 @@ async def test_too_many_attempts(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
+async def test_reason_waits_for_the_browser(
+    hass: HomeAssistant, agent: FakeAgent
+) -> None:
+    """A phone that wakes up later still shows why adding has failed."""
+    flow_id, code = await _add(hass)
+    for _ in range(5):
+        await _error(agent, code=_wrong(code))
+    await pass_time(hass, 11)
+    result = await _browser(hass, flow_id)
+    assert result["reason"] == "too_many_attempts"
+
+
 async def test_fourth_attempt(hass: HomeAssistant, agent: FakeAgent) -> None:
     """Four wrong codes are allowed."""
     _, code = await _add(hass)
