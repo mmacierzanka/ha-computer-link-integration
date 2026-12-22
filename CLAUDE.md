@@ -1,6 +1,6 @@
 # ha-computer-link-integration
 
-Home Assistant custom integration for HA Computer Link (`ha-computer-link` repository). The agent's `docs/api.md` is the contract; this repository only consumes it.
+Home Assistant custom integration for HA Computer Link (`ha-computer-link` repository). `docs/protocol.md` there is the contract; this repository only implements the Home Assistant side of it. Change the contract first, then the code.
 
 ## Fixed names
 
@@ -9,20 +9,24 @@ Home Assistant custom integration for HA Computer Link (`ha-computer-link` repos
 | Domain | `ha_computer_link` |
 | Path | `custom_components/ha_computer_link/` |
 | Integration name | HA Computer Link |
-| Default port | `8127` |
+| Addresses | `POST /api/ha_computer_link/pair`, `GET /api/ha_computer_link/connect` |
 
-## Behavior
+## Architecture
 
-- One config entry is one computer. Setup in the UI only: host, port, token, HTTPS, certificate verification, optional broadcast address.
-- The unique ID is the MAC address from `GET /v1/status`. It is stored in the entry, because a computer that is off can't be asked for it, and updated when it changes.
-- One coordinator polls `GET /v1/status` every 10 seconds. A computer that doesn't answer is **off**, not an error: nothing is logged above debug level.
-- `401` starts the reauthentication flow, because the user has created a new token on the computer.
-- Entities:
-  - **switch** (main entity): on when the agent answers and no shutdown is pending. Turning off calls `POST /v1/shutdown`. Turning on cancels a pending shutdown, or sends a magic packet when the computer is off, to the broadcast address of the entry or `255.255.255.255`. Always available.
-  - **binary sensor** (connectivity): on when anything answers, also during a countdown or with an error such as a rejected token. Always available.
-  - **button** "Cancel shutdown": available only while a shutdown is pending.
-  - **button** "Power button": reads the status first, then wakes the computer, calls `POST /v1/shutdown`, or does nothing while a shutdown is pending. On any error other than no answer it sends nothing. Presses during an unfinished one are ignored, not queued: the first one may have changed the state. Always available.
-  - **sensor** "Scheduled shutdown": timestamp of the pending shutdown.
+- The computer opens one WebSocket to Home Assistant and keeps it open. Home Assistant never connects to the computer and polls nothing.
+- `views.py`: both addresses, in the order of checks from the protocol. `401` and `403` are returned, never raised: raising counts as a failed login and can ban the computer.
+- `pairing.py`: codes of the open config flows (memory only) and the keys given out for them. The entry stores only the SHA-256 hash of the key.
+- `config_flow.py`: shows the code in a progress step. Its last step is run by the browser or, 10 seconds later, by the integration, and must take effect once.
+- `coordinator.py`: the connection, its commands and the state for the entities, which outlives a short interruption.
+- `protocol.py`: versions and validation of messages.
+
+## Rules that are easy to break
+
+- One config entry is one computer. The unique ID is the `agent_id`; entity and device IDs use the entry ID, because a replaced computer has another `agent_id`.
+- Never queue or repeat a command, and keep `PARALLEL_UPDATES = 0`: a command must not reach the computer late.
+- Don't reload the entry when the key, the `agent_id` or the MAC address changes: it aborts the open reauthentication.
+- The handler of the WebSocket is cancelled when the connection breaks, so its `finally` must not await. Never wait for an old connection to close.
+- The code and the key never appear in logs, diagnostics or addresses.
 
 ## Conventions
 
