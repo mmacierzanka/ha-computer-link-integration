@@ -21,6 +21,7 @@ from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -29,22 +30,21 @@ from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 
 SWITCH = "switch.my_pc"
 CANCEL = "button.my_pc_cancel_shutdown"
-SENSOR = "sensor.my_pc_scheduled_shutdown"
+STATE = "sensor.my_pc_state"
+LOCK = "button.my_pc_lock"
 POWER = "button.my_pc_power_button"
-ONLINE = "binary_sensor.my_pc_connectivity"
 
 AT = "2026-12-22T20:15:30Z"
-UNKNOWN = ("unknown", "unknown", "unavailable", "unknown")
-ON = ("on", "on", "unavailable", "unknown")
-OFF = ("off", "off", "unavailable", "unknown")
-STARTING = ("on", "off", "unavailable", "unknown")
-COUNTDOWN = ("off", "on", "unknown", "2026-12-22T20:15:30+00:00")
+UNKNOWN = ("unknown", "unknown", "unavailable")
+ON = ("on", "on", "unavailable")
+OFF = ("off", "off", "unavailable")
+ASLEEP = ("off", "asleep", "unavailable")
+STARTING = ("on", "starting", "unavailable")
+COUNTDOWN = ("off", "shutting_down", "unknown")
 
 
 def _states(hass: HomeAssistant) -> tuple[str, ...]:
-    return tuple(
-        hass.states.get(entity).state for entity in (SWITCH, ONLINE, CANCEL, SENSOR)
-    )
+    return tuple(hass.states.get(entity).state for entity in (SWITCH, STATE, CANCEL))
 
 
 def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
@@ -53,6 +53,7 @@ def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
         "on": ("switch", "turn_on", SWITCH),
         "off": ("switch", "turn_off", SWITCH),
         "cancel": ("button", "press", CANCEL),
+        "lock": ("button", "press", LOCK),
         "power": ("button", "press", POWER),
     }[action]
     return hass.async_create_task(
@@ -176,6 +177,90 @@ async def test_countdown(
     magic_packet.assert_not_called()
 
 
+async def test_lock(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The button is there only for an unlocked screen, the switch stays on."""
+    assert hass.states.get(LOCK).state == "unavailable"
+    await agent.connect()
+    assert hass.states.get(LOCK).state == "unavailable"
+    await agent.status(locked=None)
+    assert _states(hass) == ON
+    assert hass.states.get(LOCK).state == "unavailable"
+    await agent.status(locked=False)
+    assert _states(hass) == ON
+    assert hass.states.get(LOCK).state == "unknown"
+
+    call = _act(hass, "lock")
+    command = await agent.command()
+    assert command["action"] == "lock"
+    await agent.status(locked=True)
+    await agent.answer(command)
+    await call
+    assert _states(hass) == ("on", "locked", "unavailable")
+    assert hass.states.get(LOCK).state == "unavailable"
+    await agent.status(AT, locked=True)
+    assert _states(hass) == COUNTDOWN
+
+    await agent.status(locked=False)
+    await agent.bye("shutdown")
+    assert _states(hass) == OFF
+    assert hass.states.get(LOCK).state == "unavailable"
+
+
+@pytest.mark.parametrize("then", ["dead_connection", "wake_failed", "no_startup"])
+async def test_asleep(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    then: str,
+) -> None:
+    """The computer is asleep until it connects."""
+    await agent.connect()
+    await agent.bye("sleep")
+    if then == "dead_connection":
+        await agent.open()
+        coordinator = loaded.runtime_data
+        coordinator._async_detach(coordinator._connection, at_once=True)
+    elif then == "wake_failed":
+        magic_packet.side_effect = OSError("Network is unreachable")
+        assert await _fails(_act(hass, "on")) == "wake_failed"
+    else:
+        hass.config_entries.async_update_entry(loaded, options={"startup_time": 0})
+        await _act(hass, "on")
+    assert _states(hass) == ASLEEP
+    await agent.connect()
+    assert _states(hass) == ON
+    await agent.websocket.close(code=1001)
+    await agent.settle()
+    await pass_time(hass, 11)
+    assert _states(hass) == OFF
+
+
+async def test_removed_entities(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """Entities of 0.3.0 that are gone don't stay in the registry."""
+    registry = er.async_get(hass)
+    old = [
+        registry.async_get_or_create(
+            domain, DOMAIN, f"{entry.entry_id}_{key}", config_entry=entry
+        ).entity_id
+        for domain, key in (
+            ("binary_sensor", "online"),
+            ("sensor", "scheduled_shutdown"),
+            ("switch", "computer"),
+        )
+    ]
+    await setup(hass, entry)
+    assert [registry.async_get(entity_id) is None for entity_id in old] == [
+        True,
+        True,
+        False,
+    ]
+
+
 async def test_unknown_until_connected(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
@@ -224,7 +309,7 @@ async def test_short_interruption(
 
     await pass_time(hass, 8)
     # The computer was woken. The button shows when it was pressed.
-    assert _states(hass)[:2] == ("on", "on")
+    assert _states(hass)[:2] == ("on", "shutting_down")
     # A connection without a status changes nothing.
     websocket = await agent.open()
     await websocket.close()
@@ -247,16 +332,19 @@ async def test_bye(
     magic_packet: MagicMock,
     reason: str,
 ) -> None:
-    """The computer is off at once and can be woken."""
+    """The computer is off or asleep at once and can be woken."""
     await agent.connect(at=AT)
     # What comes after it doesn't count.
     await agent.websocket.send_json({"type": "bye", "reason": reason})
     await agent.status()
     await agent.websocket.close()
-    assert _states(hass) == OFF
+    assert _states(hass) == (ASLEEP if reason == "sleep" else OFF)
     assert ("key_hash" in loaded.data) == (reason != "unpaired")
     await _act(hass, "on")
     magic_packet.assert_called_once_with(MAC, ip_address="255.255.255.255")
+    assert _states(hass) == STARTING
+    await pass_time(hass, 61)
+    assert _states(hass) == OFF
     if reason == "unpaired":
         assert await agent.refused() == (401, "invalid_key")
 
@@ -336,8 +424,9 @@ async def test_second_connection_without_status(
         {"hostname": None},
         {"shutdown": {}},
         {"shutdown": {"at": None}},
-        {"shutdown": {"at": "9999-12-31T23:59:59Z"}, "time": "2000-01-01T00:00:00Z"},
         {"shutdown": AT},
+        {"locked": 1},
+        {"locked": "no"},
         {"mac": ""},
         {"mac": "AA:BB:CC:DD:EE:FF"},
         {"mac": f"{MAC}\n"},
@@ -359,7 +448,7 @@ async def test_protocol_error(
     assert await _fails(_act(hass, "off")) == "not_connected"
 
 
-@pytest.mark.parametrize("trigger", [SWITCH, ONLINE])
+@pytest.mark.parametrize("trigger", [SWITCH, STATE])
 @pytest.mark.parametrize(
     ("action", "command"),
     [("turn_off", "shutdown"), ("turn_on", "cancel_shutdown")],
@@ -490,6 +579,8 @@ async def test_no_result(
         ("blocked", "blocked", "blocking shutdown"),
         ("unknown_action", "unknown_action", "Update HA Computer Link"),
         ("internal", "internal", "the reason"),
+        ("no_session", "no_session", "nobody is logged in"),
+        ("lock_unconfirmed", "lock_unconfirmed", "may be locked or not"),
         ("added_later", "command_failed", "the reason"),
     ],
 )
@@ -624,7 +715,7 @@ async def test_wake_failed_during_startup(
 async def test_startup(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, action: str
 ) -> None:
-    """Only the switch is on until the startup time is over."""
+    """The computer is starting until the startup time is over."""
     await agent.connect()
     await agent.bye("shutdown")
     await _act(hass, action)
@@ -728,26 +819,6 @@ async def test_startup_timer_is_cancelled(
     assert coordinator._cancel_startup is None
     await coordinator.async_wake()
     assert coordinator._cancel_startup is None
-
-
-async def test_clocks(
-    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
-) -> None:
-    """The time is corrected once for each new value, and only when needed."""
-
-    async def shown(shutdown: str, ahead: float) -> str:
-        time = dt_util.utcnow() + timedelta(seconds=ahead)
-        await agent.status(shutdown, time=time.isoformat())
-        return hass.states.get(SENSOR).state
-
-    await agent.connect()
-    assert await shown(AT, 1.5) == "2026-12-22T20:15:30+00:00"
-    assert await shown(AT, 60) == "2026-12-22T20:15:30+00:00"
-    assert await shown("2026-12-22T20:16:30Z", 60) == "2026-12-22T20:15:30+00:00"
-    assert await shown("2026-12-22T20:16:30Z", 0) == "2026-12-22T20:15:30+00:00"
-    assert await shown("2026-12-22T20:14:30Z", -60) == "2026-12-22T20:15:30+00:00"
-    await agent.status("2026-12-22T20:15:30.123456789Z")
-    assert hass.states.get(SENSOR).state == "2026-12-22T20:15:30+00:00"
 
 
 @pytest.mark.parametrize("how", ["reload", "disable", "remove", "stop"])

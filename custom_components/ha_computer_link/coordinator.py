@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 import itertools
 import logging
@@ -19,7 +19,6 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from homeassistant.util import dt as dt_util
 
 from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
 from .protocol import (
@@ -35,9 +34,14 @@ SETUP_GRACE = 60
 RECONNECT_GRACE = 10
 STATUS_TIMEOUT = 10
 RESULT_TIMEOUT = 10
-MAX_CLOCK_DIFFERENCE = timedelta(seconds=2)
 
-COMMAND_ERRORS = {"blocked", "unknown_action", "internal"}
+COMMAND_ERRORS = {
+    "blocked",
+    "internal",
+    "lock_unconfirmed",
+    "no_session",
+    "unknown_action",
+}
 
 type AgentConfigEntry = ConfigEntry[AgentCoordinator]
 
@@ -57,6 +61,8 @@ class AgentState:
     connected: bool | None = None  # None until it is known after the setup.
     shutdown_at: datetime | None = None
     version: str | None = None
+    locked: bool | None = None  # None when there is nothing to lock.
+    asleep: bool = False
 
 
 class Connection:
@@ -85,8 +91,6 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._version = version
         self._connection: Connection | None = None
         self._stopped = False
-        self._reported_shutdown_at: datetime | None = None
-        self._shutdown_at: datetime | None = None
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._cancel_startup: CALLBACK_TYPE | None = None
         self._async_disconnect_later(SETUP_GRACE)
@@ -164,6 +168,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                     command.set_result(message)
             case "bye":
                 self._async_cancel_startup()
+                self.data = replace(self.data, asleep=message["reason"] == "sleep")
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
                     self._async_unpair()
@@ -171,25 +176,15 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
     @callback
     def _async_handle_status(self, status: dict[str, Any]) -> None:
         """Show the new state and remember the MAC address for waking."""
-        reported = status["shutdown"] and status["shutdown"]["at"]
-        # Corrected once for each value, so that the sensor doesn't flicker.
-        if reported != self._reported_shutdown_at:
-            shutdown_at = reported
-            difference = dt_util.utcnow() - status["time"]
-            if reported and abs(difference) > MAX_CLOCK_DIFFERENCE:
-                try:
-                    shutdown_at = (
-                        reported + difference + timedelta(milliseconds=500)
-                    ).replace(microsecond=0)
-                except OverflowError as err:
-                    raise ProtocolError("impossible time") from err
-            self._reported_shutdown_at = reported
-            self._shutdown_at = shutdown_at
-
         self._async_cancel_timer()
         self._async_cancel_startup()
         self.async_set_updated_data(
-            AgentState(True, self._shutdown_at, status["version"])
+            AgentState(
+                connected=True,
+                shutdown_at=status["shutdown"] and status["shutdown"]["at"],
+                version=status["version"],
+                locked=status["locked"],
+            )
         )
         entry = self.config_entry
         if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
@@ -262,10 +257,10 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
 
     @callback
     def _async_disconnected(self, _now: datetime | None = None) -> None:
-        """Show the computer as off."""
+        """Show the computer as disconnected."""
         self._async_cancel_timer()
         self.async_set_updated_data(
-            replace(self.data, connected=False, shutdown_at=None)
+            replace(self.data, connected=False, shutdown_at=None, locked=None)
         )
 
     @callback
@@ -346,4 +341,5 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 seconds,
                 HassJob(self._async_startup_over, cancel_on_shutdown=True),
             )
+            self.data = replace(self.data, asleep=False)
         self.async_update_listeners()

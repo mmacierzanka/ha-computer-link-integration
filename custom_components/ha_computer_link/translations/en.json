@@ -33,7 +33,7 @@
         },
         "data_description": {
           "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets.",
-          "startup_time": "How long the switch stays on after waking, while the computer is starting. If the computer doesn't connect in that time, the switch goes back to off. Enter 0 to always show the actual state."
+          "startup_time": "How long the computer is shown as starting after waking, with the switch on. If it doesn't connect in that time, it is shown as off. Enter 0 to always show the actual state."
         }
       }
     },
@@ -46,13 +46,24 @@
       "cancel_shutdown": {
         "name": "Cancel shutdown"
       },
+      "lock": {
+        "name": "Lock"
+      },
       "power": {
         "name": "Power button"
       }
     },
     "sensor": {
-      "scheduled_shutdown": {
-        "name": "Scheduled shutdown"
+      "state": {
+        "name": "State",
+        "state": {
+          "asleep": "Asleep",
+          "locked": "Locked",
+          "off": "Off",
+          "on": "On",
+          "shutting_down": "Shutting down",
+          "starting": "Starting"
+        }
       }
     }
   },
@@ -87,6 +98,12 @@
     },
     "internal": {
       "message": "The computer couldn't carry out the command: {message}"
+    },
+    "no_session": {
+      "message": "There is no screen to lock, because nobody is logged in to the desktop of the computer."
+    },
+    "lock_unconfirmed": {
+      "message": "The computer didn't confirm that the screen is locked. It may be locked or not: check it."
     },
     "command_failed": {
       "message": "The computer refused the command: {message}"
