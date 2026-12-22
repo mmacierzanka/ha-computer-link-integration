@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import secrets
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
@@ -140,8 +140,9 @@ def _async_set_key(
         unique_id=computer.agent_id,
         data={**entry.data, CONF_KEY_HASH: computer.key_hash},
     )
-    if entry.state is ConfigEntryState.LOADED:
-        entry.runtime_data.async_drop_connection()
+    # Not only when loaded: the connection outlives a failed unload.
+    if coordinator := getattr(entry, "runtime_data", None):
+        coordinator.async_drop_connection()
 
 
 def _obsolete_flows(
