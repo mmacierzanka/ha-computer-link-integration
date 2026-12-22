@@ -1,6 +1,6 @@
 # HA Computer Link integration
 
-Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link): one switch that wakes your computer with Wake-on-LAN and shuts it down after a countdown that can be cancelled.
+Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link): connect your computer to Home Assistant and control it from there. Today you can shut it down after a countdown that can be cancelled, wake it with Wake-on-LAN and see its state.
 
 The computer connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
 
