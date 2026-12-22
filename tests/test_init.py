@@ -22,6 +22,7 @@ from .conftest import AT, MAC, FakeAgent
 SWITCH = "switch.my_pc"
 BUTTON = "button.my_pc_cancel_shutdown"
 SENSOR = "sensor.my_pc_scheduled_shutdown"
+ONLINE = "binary_sensor.my_pc_connectivity"
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -40,13 +41,14 @@ async def _switch(hass: HomeAssistant, action: str) -> None:
     )
 
 
-def _states(hass: HomeAssistant) -> tuple[str, str, str]:
-    return tuple(hass.states.get(entity).state for entity in (SWITCH, BUTTON, SENSOR))
+def _states(hass: HomeAssistant) -> tuple[str, ...]:
+    entities = (SWITCH, ONLINE, BUTTON, SENSOR)
+    return tuple(hass.states.get(entity).state for entity in entities)
 
 
-ON = ("on", "unavailable", "unknown")
-OFF = ("off", "unavailable", "unknown")
-COUNTDOWN = ("off", "unknown", "2026-12-22T20:15:30+00:00")
+ON = ("on", "on", "unavailable", "unknown")
+OFF = ("off", "off", "unavailable", "unknown")
+COUNTDOWN = ("off", "on", "unknown", "2026-12-22T20:15:30+00:00")
 
 
 async def test_turn_off_and_cancel(
@@ -245,6 +247,7 @@ async def test_token_rejected(
     if during == "polling":
         await _poll(hass)
         assert hass.states.get(SWITCH).state == "unknown"
+        assert hass.states.get(ONLINE).state == "on"
     else:
         await _setup(hass, entry)
 
@@ -256,10 +259,13 @@ async def test_wrong_protocol(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:
     """An agent switched to HTTPS is a problem to report, not a computer that is off."""
+    agent.off()
     await _setup(hass, entry)
+    assert hass.states.get(ONLINE).state == "off"
     agent.fails(status=400)
     await _poll(hass)
     assert hass.states.get(SWITCH).state == "unknown"
+    assert hass.states.get(ONLINE).state == "on"
 
     await hass.config_entries.async_reload(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_RETRY

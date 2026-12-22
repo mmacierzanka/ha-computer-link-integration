@@ -19,6 +19,7 @@ Home Assistant custom integration for HA PC Agent (`ha-pc-agent` repository). Th
 - `401` starts the reauthentication flow, because the user has created a new token on the computer.
 - Entities:
   - **switch** (main entity): on when the agent answers and no shutdown is pending. Turning off calls `POST /v1/shutdown`. Turning on cancels a pending shutdown, or sends a magic packet when the computer is off, to the broadcast address of the entry or `255.255.255.255`. Always available.
+  - **binary sensor** (connectivity): on when anything answers, also during a countdown or with an error such as a rejected token. Always available.
   - **button** "Cancel shutdown": available only while a shutdown is pending.
   - **sensor** "Scheduled shutdown": timestamp of the pending shutdown.
 

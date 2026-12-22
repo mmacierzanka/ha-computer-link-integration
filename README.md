@@ -26,8 +26,11 @@ Waking needs Wake-on-LAN turned on in the computer's firmware and network card. 
 | Entity | Description |
 |---|---|
 | Switch, named after the computer | On when the computer is on and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. |
+| Binary sensor **Connectivity** | Connected as long as the computer answers. |
 | Button **Cancel shutdown** | Available only during a countdown. |
 | Sensor **Scheduled shutdown** | Time of the pending shutdown, unknown when there is none. |
+
+During a countdown the switch is already off, but the binary sensor stays connected until the computer stops answering. It also stays connected when the agent answers with an error, such as a rejected token, while the switch is unknown.
 
 The status is checked every 10 seconds. After waking, the switch stays off until the computer has started.
 
@@ -38,7 +41,7 @@ The status is checked every 10 seconds. After waking, the switch stays off until
 - Allow incoming TCP connections to the agent's port (8127 by default) in the computer's firewall, at least from the address of Home Assistant.
 - Open `http://<host>:8127/v1/ping` (`https://` with HTTPS) from another device. The agent answers `{"status":"ok"}`.
 
-A computer that can't be reached looks the same as one that is off, so a blocked port also shows the switch as off.
+A computer that can't be reached looks the same as one that is off, so a blocked port also shows the switch as off and the binary sensor as disconnected.
 
 ### A new token was created
 

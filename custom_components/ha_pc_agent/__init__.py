@@ -5,7 +5,12 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import AgentConfigEntry, AgentCoordinator
 
-PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> bool:
