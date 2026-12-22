@@ -48,7 +48,7 @@ The previous token stops working immediately and Home Assistant asks for the new
 
 Home Assistant rejects a certificate it can't verify. Either use a certificate from an authority that Home Assistant trusts, issued for the host name you entered, or turn **Verify the certificate** off. Without verification the connection is still encrypted, but another device on the network could pretend to be the computer and capture the token.
 
-After turning HTTPS on or off in the agent, change it in Home Assistant with **Reconfigure**. Until then the switch state is unknown.
+After turning HTTPS on or off in the agent, change it in Home Assistant with **Reconfigure**. Until then the switch is unknown or unavailable.
 
 ### Waking doesn't work
 
