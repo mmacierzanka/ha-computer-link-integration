@@ -115,7 +115,10 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_show_progress(
                 step_id="pair",
                 progress_action="pair",
-                description_placeholders={"code": f"{code[:4]}-{code[4:]}"},
+                description_placeholders={
+                    "code": f"{code[:4]}-{code[4:]}",
+                    "example": "http://homeassistant.local:8123",
+                },
                 progress_task=self._progress_task,
             )
         # The next step runs only when someone asks for it. A sleeping phone doesn't.
@@ -147,7 +150,12 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_reauth_confirm()
 
         if self.source == SOURCE_REAUTH:
-            return self.async_update_and_abort(self._get_reauth_entry())
+            entry = self._get_reauth_entry()
+            if CONF_KEY_HASH not in entry.data:
+                # Disconnected on the computer again before this step.
+                self._async_forget_pairing()
+                return await self.async_step_reauth_confirm()
+            return self.async_update_and_abort(entry)
         if self.source == SOURCE_RECONFIGURE:
             return self.async_update_and_abort(self._get_reconfigure_entry())
 

@@ -10,7 +10,7 @@
       }
     },
     "progress": {
-      "pair": "Na komputerze otwórz ustawienia HA Computer Link i wpisz adres tego Home Assistanta, ten sam, pod którym go otwierasz, na przykład `http://homeassistant.local:8123`, oraz ten kod:\n\n# {code}\n\nKod działa raz, przez 10 minut. Nie zamykaj tego okna, dopóki komputer nie zostanie sparowany."
+      "pair": "Na komputerze otwórz ustawienia HA Computer Link i wpisz adres tego Home Assistanta, ten sam, pod którym go otwierasz, na przykład `{example}`, oraz ten kod:\n\n# {code}\n\nKod działa raz, przez 10 minut. Nie zamykaj tego okna, dopóki komputer nie zostanie sparowany."
     },
     "error": {
       "code_expired": "Kod stracił ważność. Zatwierdź ponownie, aby dostać nowy.",

@@ -10,7 +10,7 @@
       }
     },
     "progress": {
-      "pair": "On the computer, open the HA Computer Link settings and enter the address of this Home Assistant, the same as you open it with, for example `http://homeassistant.local:8123`, and this code:\n\n# {code}\n\nThe code works once, for 10 minutes. Keep this window open until the computer is paired."
+      "pair": "On the computer, open the HA Computer Link settings and enter the address of this Home Assistant, the same as you open it with, for example `{example}`, and this code:\n\n# {code}\n\nThe code works once, for 10 minutes. Keep this window open until the computer is paired."
     },
     "error": {
       "code_expired": "The code has expired. Submit again to get a new one.",

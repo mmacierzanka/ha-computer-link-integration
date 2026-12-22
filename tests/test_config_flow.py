@@ -15,6 +15,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.ha_computer_link import async_setup
 from custom_components.ha_computer_link.const import DOMAIN
 from custom_components.ha_computer_link.pairing import hash_key
 from homeassistant.config_entries import (
@@ -189,6 +190,28 @@ async def test_browser_disconnects_while_adding(
     assert entry.state is ConfigEntryState.LOADED
     assert entry.data == {"key_hash": hash_key(key)}
     assert not hass.config_entries.flow.async_progress()
+
+
+async def test_browser_disconnects_before_the_code(
+    hass: HomeAssistant, agent: FakeAgent
+) -> None:
+    """The setup goes on, because Home Assistant wouldn't repeat it."""
+    finish = asyncio.Event()
+
+    async def slow_setup(*args: Any) -> bool:
+        await finish.wait()
+        return await async_setup(*args)
+
+    with patch("custom_components.ha_computer_link.async_setup", slow_setup):
+        browser = asyncio.create_task(_add(hass))
+        await asyncio.sleep(0.05)
+        browser.cancel()
+        await asyncio.wait({browser})
+        finish.set()
+        flow_id, code = await _add(hass)
+    key = await agent.pair(code)
+    await _browser(hass, flow_id)
+    await agent.connect(key)
 
 
 async def test_last_step_cannot_be_cancelled(
@@ -568,6 +591,25 @@ async def test_reauth(
     assert entry.data == {"key_hash": hash_key(key), "mac": MAC}
     assert not ir.async_get(hass).issues
     await agent.connect(key)
+
+
+async def test_unpaired_before_the_end_of_reauth(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """The form comes back when the new key is already gone."""
+    await _unpair(hass, agent, entry)
+    [flow] = hass.config_entries.flow.async_progress()
+    _, code = _shown_code(
+        await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    )
+    await agent.connect(await agent.pair(code))
+    await agent.bye("unpaired")
+    await hass.async_block_till_done()
+    await pass_time(hass, 11)
+
+    [flow] = hass.config_entries.flow.async_progress()
+    assert flow["step_id"] == "reauth_confirm"
+    assert len(ir.async_get(hass).issues) == 1
 
 
 async def test_reauth_ends_when_paired_otherwise(
