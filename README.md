@@ -54,7 +54,7 @@ The computer reports every change at once. When it shuts down or goes to sleep, 
 
 ### Computer startup time
 
-After Home Assistant has sent a Wake-on-LAN packet, the switch stays on for 60 seconds, although the computer isn't connected yet. As soon as the computer connects, the switch shows its actual state. If it doesn't connect in that time, the switch goes back to off. The other entities always show the actual state.
+After Home Assistant has sent a Wake-on-LAN packet, the switch stays on for 60 seconds by default, although the computer isn't connected yet. As soon as the computer connects, the switch shows its actual state. If it doesn't connect in that time, the switch goes back to off. The other entities always show the actual state.
 
 To change the time, choose **Configure** at the integration entry and set **Computer startup time**, from 0 to 600 seconds. With 0 the switch always shows the actual state.
 

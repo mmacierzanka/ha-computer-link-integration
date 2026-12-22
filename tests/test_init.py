@@ -598,6 +598,28 @@ async def test_wake_failed(
     assert _states(hass) == UNKNOWN
 
 
+@pytest.mark.parametrize("error", ["no_mac", "wake_failed"])
+async def test_wake_failed_during_startup(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    error: str,
+) -> None:
+    """A packet that wasn't sent neither ends nor extends the startup time."""
+    await agent.connect()
+    await agent.bye("shutdown")
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 20})
+    await _act(hass, "on")
+    data = {"key_hash": loaded.data["key_hash"]} if error == "no_mac" else loaded.data
+    hass.config_entries.async_update_entry(loaded, data=data, options={})
+    magic_packet.side_effect = OSError("Network is unreachable")
+    assert await _fails(_act(hass, "on")) == error
+    assert _states(hass) == STARTING
+    await pass_time(hass, 21)
+    assert _states(hass) == OFF
+
+
 @pytest.mark.parametrize("action", ["on", "power"])
 async def test_startup(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, action: str
