@@ -322,6 +322,8 @@ async def test_second_connection_without_status(
         '{"type": "result", "id": 1}',
         '{"type": "result", "id": 0, "ok": true}',
         '{"type": "result", "id": "1", "ok": true}',
+        '{"type": "result", "id": true, "ok": true}',
+        '{"type": "result", "id": 1, "ok": 1}',
         '{"type": "result", "id": 1, "ok": false}',
         '{"type": "result", "id": 1, "ok": false, "error": {"code": "x"}}',
         b"{}",
@@ -356,14 +358,52 @@ async def test_protocol_error(
     assert await _fails(_act(hass, "off")) == "not_connected"
 
 
+@pytest.mark.parametrize("trigger", [SWITCH, ONLINE])
+@pytest.mark.parametrize(
+    ("action", "command"),
+    [("turn_off", "shutdown"), ("turn_on", "cancel_shutdown")],
+)
+async def test_automation_on_connecting(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    trigger: str,
+    action: str,
+    command: str,
+) -> None:
+    """An automation started by the new state can already control the computer."""
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": {"trigger": "state", "entity_id": trigger, "to": "on"},
+                "actions": {
+                    "action": f"switch.{action}",
+                    "target": {"entity_id": SWITCH},
+                },
+            }
+        },
+    )
+    await agent.open()
+    await agent.status()
+    received = await agent.command()
+    assert received["action"] == command
+    await agent.answer(received)
+    magic_packet.assert_not_called()
+
+
 async def test_too_large_message(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
     """The limit is 32 KiB."""
     websocket = await agent.connect()
-    await agent.send(type="added_later", text="x" * 32000)
+    message = '{"type": "added_later"}'.ljust(32 * 1024)
+    await websocket.send_str(message)
+    await agent.settle()
     assert not websocket.closed
-    await agent.send(type="added_later", text="x" * 33000)
+    await websocket.send_str(message + " ")
     assert (await websocket.receive(timeout=1)).data == 1009
 
 

@@ -154,8 +154,9 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         message = parse_message(text)
         match message["type"]:
             case "status":
-                self._async_handle_status(message)
+                # First, because the new state can start an automation at once.
                 connection.ready = True
+                self._async_handle_status(message)
             case "result":
                 command = connection.commands.get(message["id"])
                 if command and not command.done():

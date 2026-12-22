@@ -67,7 +67,15 @@ PAIR_REQUEST = _schema(
     {"code": str, "agent_id": _NAME, "hostname": _NAME, "protocols": [str]}
 )
 
-_RESULT = {"id": probatio.All(int, probatio.Range(min=1))}
+
+def _command_id(value: Any) -> int:
+    """Return a positive integer. A bool is an int for Python."""
+    if type(value) is not int or value < 1:
+        raise probatio.Invalid("not a positive integer")
+    return value
+
+
+_RESULT = {"id": _command_id}
 _MESSAGES = {
     "status": _schema(
         {
@@ -82,11 +90,11 @@ _MESSAGES = {
         }
     ),
     "result": probatio.Any(
-        _schema({**_RESULT, "ok": True}),
+        _schema({**_RESULT, "ok": probatio.All(bool, True)}),
         _schema(
             {
                 **_RESULT,
-                "ok": False,
+                "ok": probatio.All(bool, False),
                 "error": _schema({"code": str, "message": str}),
             }
         ),
