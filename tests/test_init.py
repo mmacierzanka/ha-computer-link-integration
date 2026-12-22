@@ -339,8 +339,9 @@ async def test_simultaneous_shutdowns(
         await asyncio.gather(_switch(hass, "turn_off"), *presses)
     else:
         await asyncio.gather(*presses)
-        assert posts == 1
 
+    # At most one request from each entity.
+    assert 1 <= posts <= 1 + with_switch
     assert deadline == AT
     assert _states(hass) == COUNTDOWN
     assert not agent.called("DELETE")
