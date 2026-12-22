@@ -650,7 +650,9 @@ async def test_connected_during_startup(
     assert hass.states.get(SWITCH).state == "on"
     await agent.status(at=at)
     assert _states(hass) == states
-    await agent.bye("shutdown")
+    await agent.websocket.close(code=1001)
+    await agent.settle()
+    await pass_time(hass, 11)
     assert _states(hass) == OFF
 
 
