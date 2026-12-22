@@ -13,12 +13,12 @@ Home Assistant custom integration for HA PC Agent (`ha-pc-agent` repository). Th
 
 ## Behavior
 
-- One config entry is one computer. Setup in the UI only: host, port, token, HTTPS, certificate verification.
+- One config entry is one computer. Setup in the UI only: host, port, token, HTTPS, certificate verification, optional broadcast address.
 - The unique ID is the MAC address from `GET /v1/status`. It is stored in the entry, because a computer that is off can't be asked for it, and updated when it changes.
 - One coordinator polls `GET /v1/status` every 10 seconds. A computer that doesn't answer is **off**, not an error: nothing is logged above debug level.
 - `401` starts the reauthentication flow, because the user has created a new token on the computer.
 - Entities:
-  - **switch** (main entity): on when the agent answers and no shutdown is pending. Turning off calls `POST /v1/shutdown`. Turning on cancels a pending shutdown, or sends a magic packet when the computer is off. Always available.
+  - **switch** (main entity): on when the agent answers and no shutdown is pending. Turning off calls `POST /v1/shutdown`. Turning on cancels a pending shutdown, or sends a magic packet when the computer is off, to the broadcast address of the entry or `255.255.255.255`. Always available.
   - **button** "Cancel shutdown": available only while a shutdown is pending.
   - **sensor** "Scheduled shutdown": timestamp of the pending shutdown.
 
