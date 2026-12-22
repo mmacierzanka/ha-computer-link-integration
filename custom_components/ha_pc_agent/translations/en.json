@@ -51,7 +51,7 @@
       "invalid_auth": "The computer rejected the token.",
       "invalid_certificate": "The computer's certificate can't be verified. It is self-signed, expired, or issued for a different host name.",
       "unexpected_response": "Something answered, but not as HA PC Agent should. Check the port and whether HTTPS is set the same way as in the agent.",
-      "no_mac": "The agent reports no MAC address for this connection, so the computer couldn't be woken. Use the address of its Ethernet or Wi-Fi interface, not a VPN or container address."
+      "no_mac": "The agent reports no network card with a MAC address, so the computer couldn't be woken. Try the address of its Ethernet or Wi-Fi interface."
     },
     "abort": {
       "already_configured": "This computer is already configured."

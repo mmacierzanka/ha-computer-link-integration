@@ -51,7 +51,7 @@
       "invalid_auth": "Komputer odrzucił token.",
       "invalid_certificate": "Nie można zweryfikować certyfikatu komputera. Jest samopodpisany, wygasł albo wystawiono go dla innej nazwy hosta.",
       "unexpected_response": "Coś odpowiedziało, ale nie tak, jak powinien HA PC Agent. Sprawdź port oraz to, czy HTTPS jest ustawione tak samo jak w agencie.",
-      "no_mac": "Agent nie podaje adresu MAC dla tego połączenia, więc komputera nie dałoby się wybudzić. Użyj adresu jego karty Ethernet lub Wi-Fi, a nie adresu VPN lub kontenera."
+      "no_mac": "Agent nie podaje karty sieciowej z adresem MAC, więc komputera nie dałoby się wybudzić. Spróbuj użyć adresu jego karty Ethernet lub Wi-Fi."
     },
     "abort": {
       "already_configured": "Ten komputer jest już skonfigurowany."
