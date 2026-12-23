@@ -4,6 +4,7 @@ from homeassistant.config_entries import SOURCE_RECONFIGURE
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
@@ -15,10 +16,15 @@ from .views import async_register_views, outdated_issue_id
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [
-    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.SENSOR,
     Platform.SWITCH,
+]
+
+# Entities of versions before 0.4.0, replaced by the state sensor.
+REMOVED_ENTITIES = [
+    (Platform.BINARY_SENSOR, "online"),
+    (Platform.SENSOR, "scheduled_shutdown"),
 ]
 
 
@@ -30,6 +36,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> bool:
     """Set up a computer from a config entry."""
+    registry = er.async_get(hass)
+    for platform, key in REMOVED_ENTITIES:
+        if entity_id := registry.async_get_entity_id(
+            platform, DOMAIN, f"{entry.entry_id}_{key}"
+        ):
+            registry.async_remove(entity_id)
+
     integration = await async_get_integration(hass, DOMAIN)
     coordinator = AgentCoordinator(hass, entry, str(integration.version))
     entry.runtime_data = coordinator

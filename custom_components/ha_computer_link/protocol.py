@@ -55,11 +55,8 @@ def _utc(value: Any) -> datetime:
 
 
 def _schema(fields: dict[str, Any]) -> probatio.Schema:
-    """Require all the fields and ignore the ones added later."""
-    return probatio.Schema(
-        {probatio.Required(name): value for name, value in fields.items()},
-        extra=probatio.ALLOW_EXTRA,
-    )
+    """Require the fields not marked as optional and ignore the ones added later."""
+    return probatio.Schema(fields, required=True, extra=probatio.ALLOW_EXTRA)
 
 
 _NAME = probatio.All(str, probatio.Length(min=1, max=64))
@@ -83,6 +80,8 @@ _MESSAGES = {
             "version": str,
             "hostname": str,
             "shutdown": probatio.Any(None, _schema({"at": _utc})),
+            # Missing before 0.4.0.
+            probatio.Optional("locked", default=None): probatio.Any(None, bool),
             "mac": probatio.Any(
                 None,
                 probatio.All(str, probatio.Match(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z")),

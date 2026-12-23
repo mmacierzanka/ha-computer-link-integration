@@ -4,14 +4,15 @@ Home Assistant integration for [HA Computer Link](https://github.com/mmacierzank
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down** after a countdown that can be cancelled.
-- **State** of the computer.
+- **Lock** the screen.
+- **State** of the computer, also whether it is locked or asleep.
 - **More coming soon.**
 
 The computer connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0.
 
 1. Copy the `custom_components/ha_computer_link` directory from this repository to `custom_components/ha_computer_link` in your Home Assistant configuration directory.
 2. Restart Home Assistant.
@@ -19,6 +20,18 @@ Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on
 Installation through HACS is planned.
 
 This version replaces the integration **HA PC Agent** (`ha_pc_agent`) and doesn't take over its settings. Remove the old entries and the `custom_components/ha_pc_agent` directory, then pair each computer as below.
+
+### Updating from 0.3.0
+
+The sensor **State** replaces the binary sensor **Connectivity** and the sensor **Scheduled shutdown**. The update removes both, and the pairing and the other entities stay. Automations, scripts and dashboards that use the removed entities need a change:
+
+| Before | Now |
+|---|---|
+| **Connectivity** turned on | **State** changed from `off`, `asleep` or `starting` to `on` or `locked` |
+| **Connectivity** turned off | **State** changed to `off` or `asleep` |
+| **Scheduled shutdown** got a time | **State** changed to `shutting_down` |
+
+"Changed from `off`" alone also matches `starting`, when the computer has been woken but isn't connected yet. In YAML write `"off"` and `"on"` in quotes. The time of the shutdown is no longer available.
 
 ## Pairing a computer
 
@@ -45,23 +58,33 @@ The previous key stops working as soon as the new code is used.
 | Entity | Description |
 |---|---|
 | Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. After waking it stays on while the computer is starting. |
-| Binary sensor **Connectivity** | On as long as the computer is connected, also during a countdown. |
+| Sensor **State** | What the computer is doing, see below. |
+| Button **Lock** | Locks the screen. Available only when someone is logged in to the desktop and the screen is unlocked. There is no unlocking. |
 | Button **Cancel shutdown** | Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
-| Sensor **Scheduled shutdown** | Time of the pending shutdown, unknown when there is none. |
 
-The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
+| **State** | Value in automations | When |
+|---|---|---|
+| Off | `off` | The computer isn't connected. |
+| Starting | `starting` | The computer was woken and hasn't connected yet, see [Computer startup time](#computer-startup-time). |
+| On | `on` | The computer is connected and isn't locked. |
+| Locked | `locked` | The screen is locked. The switch stays on. |
+| Shutting down | `shutting_down` | A countdown is running, also when the screen is locked. |
+| Asleep | `asleep` | The computer went to sleep. Shown until it connects or is starting, or until Home Assistant restarts. |
+
+The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
 
 ### Computer startup time
 
-After Home Assistant has sent a Wake-on-LAN packet, the switch stays on for 60 seconds by default, although the computer isn't connected yet. As soon as the computer connects, the switch shows its actual state. If it doesn't connect in that time, the switch goes back to off. The other entities always show the actual state.
+After Home Assistant has sent a Wake-on-LAN packet, the switch stays on and **State** shows **Starting** for 60 seconds by default, although the computer isn't connected yet. As soon as the computer connects, both show its actual state. If it doesn't connect in that time, both go back to off.
 
-To change the time, choose **Configure** at the integration entry and set **Computer startup time**, from 0 to 600 seconds. With 0 the switch always shows the actual state.
+To change the time, choose **Configure** at the integration entry and set **Computer startup time**, from 0 to 600 seconds. With 0 both always show the actual state.
 
 ## Limitations
 
 - A computer without a connection can't be shut down. Turning the switch off then gives an error, and nothing is kept for later: a computer that connects afterwards doesn't shut down by surprise.
 - When the computer doesn't confirm a command within 10 seconds, the action fails, but the computer may still have received it. Check the state a moment later.
+- When the desktop doesn't confirm that it locked the screen, the action fails too. The screen may be locked or not.
 - Waking works only after the computer has connected at least once, because that is how Home Assistant learns its MAC address.
 - Wake-on-LAN must be turned on in the computer's firmware and network card. The `wake_on_lan` integration isn't needed.
 
