@@ -150,6 +150,9 @@ async def agent(
 ) -> FakeAgent:
     """Return a computer that can reach Home Assistant."""
     assert await async_setup_component(hass, "http", {})
+    # Two plugins have the fixture aiohttp_client, and the order in which they are
+    # loaded varies. Only one lets views be registered after the server has started.
+    hass.http.app._router.freeze = lambda: None
     return FakeAgent(await aiohttp_client(hass.http.app))
 
 
