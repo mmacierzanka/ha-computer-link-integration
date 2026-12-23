@@ -14,12 +14,29 @@ The computer connects to Home Assistant, never the other way round, so it needs 
 
 Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0.
 
-1. Copy the `custom_components/ha_computer_link` directory from this repository to `custom_components/ha_computer_link` in your Home Assistant configuration directory.
-2. Restart Home Assistant.
+### From the Marketplace or HACS
 
-Installation through HACS is planned.
+The Marketplace is part of Home Assistant since 2026.11. On 2026.10 you need [HACS](https://www.hacs.xyz/docs/use/) instead. The button works with both.
 
-This version replaces the integration **HA PC Agent** (`ha_pc_agent`) and doesn't take over its settings. Remove the old entries and the `custom_components/ha_pc_agent` directory, then pair each computer as below.
+[![Open this integration in the Marketplace or HACS of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mmacierzanka&repository=ha-computer-link-integration&category=integration)
+
+1. Open the repository with the button and confirm that you want to add it. The Marketplace may ask you to connect GitHub first. If it does, open the button again afterwards.
+2. Select **Install** (**Download** in HACS).
+3. Restart Home Assistant.
+4. Add the integration with the button below and [pair your computer](#pairing-a-computer).
+
+[![Add the integration to your Home Assistant.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ha_computer_link)
+
+If you don't use My Home Assistant, add `https://github.com/mmacierzanka/ha-computer-link-integration` as a custom repository yourself, then continue from step 2:
+
+- **Marketplace:** go to **Settings → Marketplace**, select **Add from link** and enter the address.
+- **HACS:** open the menu with three dots, select **Custom repositories**, enter the address and choose the type **Integration**.
+
+### Manually
+
+1. Download the source code of the [latest release](https://github.com/mmacierzanka/ha-computer-link-integration/releases/latest) and unpack it.
+2. Copy its `custom_components/ha_computer_link` directory to `custom_components/ha_computer_link` in your Home Assistant configuration directory.
+3. Restart Home Assistant and [pair your computer](#pairing-a-computer).
 
 ### Updating from 0.3.0
 
