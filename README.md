@@ -79,8 +79,7 @@ The previous key stops working as soon as the new code is used.
 | Sensor **State** | What the computer is doing, see below. |
 | Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
-| Button **Lock** | Locks the screen. Available only when someone is logged in to the desktop and the screen is unlocked. |
-| Lock **Screen** | Locks and unlocks the screen. It appears only after you [allow unlocking](#unlocking-the-screen) on the computer. |
+| Lock **Screen** | Locks the screen, and unlocks it if you [allow that](#unlocking-the-screen) on the computer. Available only when the computer is connected and someone is logged in to its desktop. |
 | Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
 | Notify entity **Notifications** | Shows a notification with a title and a message. For more use the [action](#notifications). |
@@ -99,15 +98,13 @@ The computer reports every change at once. When it shuts down or goes to sleep, 
 
 ### Unlocking the screen
 
-Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. The lock **Screen** then appears by itself.
+Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. Without that you can still lock it with the lock **Screen**, but unlocking ends with an error.
 
-**Whoever controls Home Assistant then gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
-
-The lock is available when the computer is connected and someone is logged in to its desktop. When you no longer allow unlocking, it becomes unavailable but isn't removed, so that your dashboards stay as they are. The button **Lock** works in either case.
+**Once you allow it, whoever controls Home Assistant gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
 
 ### Dashboard example
 
-A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown or a restart also the button that cancels the countdown. Change the entity IDs to yours, and leave the second card out if you don't allow unlocking.
+A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown or a restart also the button that cancels the countdown. Change the entity IDs to yours.
 
 ```yaml
 type: grid

@@ -2,10 +2,7 @@
   "entity": {
     "button": {
       "cancel_shutdown": {
-        "default": "mdi:power-off"
-      },
-      "lock": {
-        "default": "mdi:monitor-lock"
+        "default": "mdi:circle-off-outline"
       },
       "power": {
         "default": "mdi:power"

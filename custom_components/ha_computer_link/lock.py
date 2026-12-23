@@ -1,11 +1,10 @@
-"""Lock that also unlocks the screen, for users who allowed it on the computer."""
+"""Lock of the screen. Unlocking must be allowed on the computer."""
 
 from typing import Any, override
 
-from homeassistant.components.lock import DOMAIN as LOCK_DOMAIN
 from homeassistant.components.lock import LockEntity
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
@@ -21,23 +20,8 @@ async def async_setup_entry(
     entry: AgentConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the lock, or wait until unlocking is allowed for the first time."""
-    coordinator = entry.runtime_data
-    lock = ScreenLock(coordinator, "screen")
-    added = False
-
-    @callback
-    def async_add(known: bool = False) -> None:
-        nonlocal added
-        if not added and (known or coordinator.data.can_unlock):
-            added = True
-            async_add_entities([lock])
-
-    entry.async_on_unload(coordinator.async_add_listener(async_add))
-    async_add(
-        er.async_get(hass).async_get_entity_id(LOCK_DOMAIN, DOMAIN, lock.unique_id)
-        is not None
-    )
+    """Set up the lock."""
+    async_add_entities([ScreenLock(entry.runtime_data, "screen")])
 
 
 class ScreenLock(AgentEntity, LockEntity):
@@ -46,9 +30,8 @@ class ScreenLock(AgentEntity, LockEntity):
     @property
     @override
     def available(self) -> bool:
-        """Return whether there is a screen that may be unlocked."""
-        state = self.coordinator.data
-        return super().available and state.can_unlock and state.locked is not None
+        """Return whether there is a screen to lock or unlock."""
+        return super().available and self.coordinator.data.locked is not None
 
     @property
     @override
@@ -63,5 +46,9 @@ class ScreenLock(AgentEntity, LockEntity):
 
     @override
     async def async_unlock(self, **kwargs: Any) -> None:
-        """Unlock the screen."""
+        """Unlock the screen, if the user allowed it on the computer."""
+        if self.coordinator.is_ready and not self.coordinator.data.can_unlock:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="unlock_not_allowed"
+            )
         await self.coordinator.async_command("unlock")

@@ -46,11 +46,8 @@
       "cancel_shutdown": {
         "name": "Anuluj odliczanie"
       },
-      "lock": {
-        "name": "Zablokuj"
-      },
       "power": {
-        "name": "Przycisk zasilania"
+        "name": "Włącznik"
       },
       "restart": {
         "name": "Uruchom ponownie"
@@ -87,7 +84,7 @@
       "computer": {
         "state_attributes": {
           "computer_state": {
-            "name": "Stan",
+            "name": "Stan komputera",
             "state": {
               "asleep": "Uśpiony",
               "locked": "Zablokowany",
@@ -144,7 +141,7 @@
       "message": "Komputer nie potwierdził zablokowania ekranu. Ekran może być zablokowany albo nie: sprawdź to."
     },
     "unlock_not_allowed": {
-      "message": "Odblokowywanie ekranu nie jest dozwolone na komputerze. Zezwól na nie w ustawieniach HA Computer Link na komputerze. Wymaga ono też adresu Home Assistanta z https://."
+      "message": "Odblokowywanie ekranu nie jest dozwolone na komputerze. Zezwól na nie w ustawieniach HA Computer Link na komputerze. Wymaga to programu w wersji 0.5.0 i adresu Home Assistanta z https://."
     },
     "unlock_unconfirmed": {
       "message": "Komputer nie potwierdził odblokowania ekranu. Ekran może być zablokowany albo nie: sprawdź to."

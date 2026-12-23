@@ -46,9 +46,6 @@
       "cancel_shutdown": {
         "name": "Cancel countdown"
       },
-      "lock": {
-        "name": "Lock"
-      },
       "power": {
         "name": "Power button"
       },
@@ -87,7 +84,7 @@
       "computer": {
         "state_attributes": {
           "computer_state": {
-            "name": "State",
+            "name": "Computer state",
             "state": {
               "asleep": "Asleep",
               "locked": "Locked",
@@ -144,7 +141,7 @@
       "message": "The computer didn't confirm that the screen is locked. It may be locked or not: check it."
     },
     "unlock_not_allowed": {
-      "message": "Unlocking the screen isn't allowed on the computer. Allow it in the HA Computer Link settings there. It also needs an https:// address of Home Assistant."
+      "message": "Unlocking the screen isn't allowed on the computer. Allow it in the HA Computer Link settings there. It needs version 0.5.0 of the program and an https:// address of Home Assistant."
     },
     "unlock_unconfirmed": {
       "message": "The computer didn't confirm that the screen is unlocked. It may be locked or not: check it."
