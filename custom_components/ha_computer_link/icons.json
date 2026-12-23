@@ -2,7 +2,7 @@
   "entity": {
     "button": {
       "cancel_shutdown": {
-        "default": "mdi:power-off"
+        "default": "mdi:circle-off-outline"
       },
       "power": {
         "default": "mdi:power"
