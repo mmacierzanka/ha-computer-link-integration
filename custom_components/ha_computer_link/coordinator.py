@@ -34,6 +34,8 @@ SETUP_GRACE = 60
 RECONNECT_GRACE = 10
 STATUS_TIMEOUT = 10
 RESULT_TIMEOUT = 10
+# How long systemd lets a service stop by default.
+RESTART_EXTRA_TIME = 90
 
 COMMAND_ERRORS = {
     "blocked",
@@ -60,6 +62,8 @@ class AgentState:
 
     connected: bool | None = None  # None until it is known after the setup.
     shutdown_at: datetime | None = None
+    restart: bool = False  # The pending shutdown is a restart.
+    os: str | None = None  # None before 0.5.0.
     version: str | None = None
     locked: bool | None = None  # None when there is nothing to lock.
     asleep: bool = False
@@ -93,6 +97,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._stopped = False
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._cancel_startup: CALLBACK_TYPE | None = None
+        self._cancel_restart: CALLBACK_TYPE | None = None
         self._async_disconnect_later(SETUP_GRACE)
 
     @override
@@ -168,7 +173,15 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                     command.set_result(message)
             case "bye":
                 self._async_cancel_startup()
-                self.data = replace(self.data, asleep=message["reason"] == "sleep")
+                self._async_cancel_restart()
+                self.data = replace(
+                    self.data,
+                    asleep=message["reason"] == "sleep",
+                    shutdown_at=None,
+                    restart=False,
+                )
+                if message["reason"] == "restart":
+                    self._async_restarting()
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
                     self._async_unpair()
@@ -178,10 +191,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Show the new state and remember the MAC address for waking."""
         self._async_cancel_timer()
         self._async_cancel_startup()
+        self._async_cancel_restart()
+        shutdown = status["shutdown"]
         self.async_set_updated_data(
             AgentState(
                 connected=True,
-                shutdown_at=status["shutdown"] and status["shutdown"]["at"],
+                shutdown_at=shutdown and shutdown["at"],
+                restart=shutdown is not None and shutdown["type"] == "reboot",
+                os=status.get("os"),
                 version=status["version"],
                 locked=status["locked"],
             )
@@ -223,6 +240,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._stopped = True
         self._async_cancel_timer()
         self._async_cancel_startup()
+        self._async_cancel_restart()
         self.async_drop_connection()
 
     @callback
@@ -236,6 +254,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 command.set_result(None)
         if self._stopped:
             return
+        if self.data.restart and self._cancel_restart is None:
+            self._async_restarting()
         if at_once:
             self._async_disconnected()
         elif self.data.connected and self._cancel_timer is None:
@@ -260,7 +280,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Show the computer as disconnected."""
         self._async_cancel_timer()
         self.async_set_updated_data(
-            replace(self.data, connected=False, shutdown_at=None, locked=None)
+            replace(
+                self.data,
+                connected=False,
+                shutdown_at=None,
+                restart=False,
+                os=None,
+                locked=None,
+            )
         )
 
     @callback
@@ -274,6 +301,37 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Show the actual state of a computer that didn't connect in time."""
         self._async_cancel_startup()
         self.async_update_listeners()
+
+    @callback
+    def _async_restarting(self) -> None:
+        """Expect the computer back, unless the startup time is turned off."""
+        if seconds := self._startup_time:
+            self._cancel_restart = async_call_later(
+                self.hass,
+                seconds + RESTART_EXTRA_TIME,
+                HassJob(self._async_restart_over, cancel_on_shutdown=True),
+            )
+
+    @callback
+    def _async_cancel_restart(self) -> None:
+        if self._cancel_restart:
+            self._cancel_restart()
+            self._cancel_restart = None
+
+    @callback
+    def _async_restart_over(self, _now: datetime) -> None:
+        """Show the actual state of a computer that didn't come back in time."""
+        self._async_cancel_restart()
+        self.async_update_listeners()
+
+    @property
+    def _startup_time(self) -> float:
+        return self.config_entry.options.get(CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME)
+
+    @property
+    def is_restarting(self) -> bool:
+        """Return whether the computer went to restart and hasn't connected yet."""
+        return self._cancel_restart is not None
 
     @property
     def is_starting(self) -> bool:
@@ -335,7 +393,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         if self._stopped:
             return
         self._async_cancel_startup()
-        if seconds := entry.options.get(CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME):
+        if seconds := self._startup_time:
             self._cancel_startup = async_call_later(
                 self.hass,
                 seconds,

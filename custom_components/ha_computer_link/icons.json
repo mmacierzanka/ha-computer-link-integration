@@ -9,15 +9,22 @@
       },
       "power": {
         "default": "mdi:power"
+      },
+      "restart": {
+        "default": "mdi:restart"
       }
     },
     "sensor": {
+      "operating_system": {
+        "default": "mdi:penguin"
+      },
       "state": {
         "default": "mdi:desktop-tower-monitor",
         "state": {
           "asleep": "mdi:power-sleep",
           "locked": "mdi:monitor-lock",
           "off": "mdi:monitor-off",
+          "restarting": "mdi:restart",
           "shutting_down": "mdi:timer-outline",
           "starting": "mdi:restart"
         }

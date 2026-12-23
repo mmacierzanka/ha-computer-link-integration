@@ -33,7 +33,7 @@
         },
         "data_description": {
           "broadcast_address": "Tu trafia pakiet Wake-on-LAN. Wypełnij tylko wtedy, gdy komputer jest w innej podsieci niż Home Assistant: wpisz adres rozgłoszeniowy tej podsieci, np. 192.0.2.255. Router musi przepuszczać takie pakiety.",
-          "startup_time": "Jak długo po wybudzeniu komputer jest pokazywany jako uruchamiający się, z włączonym przełącznikiem. Jeśli w tym czasie się nie połączy, będzie pokazany jako wyłączony. Wpisz 0, aby zawsze pokazywać stan faktyczny."
+          "startup_time": "Jak długo po wybudzeniu komputer jest pokazywany jako uruchamiający się, z włączonym przełącznikiem. Jeśli w tym czasie się nie połączy, będzie pokazany jako wyłączony. Po restarcie ma na powrót 90 sekund więcej. Wpisz 0, aby zawsze pokazywać stan faktyczny."
         }
       }
     },
@@ -44,16 +44,22 @@
   "entity": {
     "button": {
       "cancel_shutdown": {
-        "name": "Anuluj wyłączenie"
+        "name": "Anuluj odliczanie"
       },
       "lock": {
         "name": "Zablokuj"
       },
       "power": {
         "name": "Przycisk zasilania"
+      },
+      "restart": {
+        "name": "Uruchom ponownie"
       }
     },
     "sensor": {
+      "operating_system": {
+        "name": "System operacyjny"
+      },
       "state": {
         "name": "Stan",
         "state": {
@@ -61,6 +67,7 @@
           "locked": "Zablokowany",
           "off": "Wyłączony",
           "on": "Włączony",
+          "restarting": "Restartuje się",
           "shutting_down": "Wyłącza się",
           "starting": "Uruchamia się"
         }
@@ -91,7 +98,7 @@
       "message": "Nie udało się wysłać pakietu Wake-on-LAN: {error}"
     },
     "blocked": {
-      "message": "Inny program na komputerze blokuje wyłączenie, na przykład aktualizacja systemu. Spróbuj ponownie później."
+      "message": "Inny program na komputerze blokuje wyłączenie i ponowne uruchomienie, na przykład aktualizacja systemu. Spróbuj ponownie później."
     },
     "unknown_action": {
       "message": "Program na komputerze nie zna tego polecenia. Zaktualizuj HA Computer Link na komputerze."

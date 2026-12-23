@@ -1,4 +1,4 @@
-"""Buttons that cancel a shutdown, lock the screen and act as a power button."""
+"""Buttons that restart, lock, cancel a countdown and act as a power button."""
 
 import asyncio
 import logging
@@ -28,22 +28,23 @@ async def async_setup_entry(
             CancelShutdownButton(entry.runtime_data, "cancel_shutdown"),
             LockButton(entry.runtime_data, "lock"),
             PowerButton(entry.runtime_data, "power"),
+            RestartButton(entry.runtime_data, "restart"),
         ]
     )
 
 
 class CancelShutdownButton(AgentEntity, ButtonEntity):
-    """Cancels the pending shutdown."""
+    """Cancels the pending shutdown or restart."""
 
     @property
     @override
     def available(self) -> bool:
-        """Return whether there is a shutdown to cancel."""
+        """Return whether there is a countdown to cancel."""
         return super().available and self.coordinator.data.shutdown_at is not None
 
     @override
     async def async_press(self) -> None:
-        """Cancel the shutdown."""
+        """Cancel the countdown."""
         await self.coordinator.async_command("cancel_shutdown")
 
 
@@ -81,3 +82,18 @@ class PowerButton(AgentEntity, ButtonEntity):
                 await self.coordinator.async_wake()
             elif self.coordinator.data.shutdown_at is None:
                 await self.coordinator.async_command("shutdown")
+
+
+class RestartButton(AgentEntity, ButtonEntity):
+    """Restarts the computer."""
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the computer is connected and its agent can restart it."""
+        return super().available and self.coordinator.data.os is not None
+
+    @override
+    async def async_press(self) -> None:
+        """Schedule a restart."""
+        await self.coordinator.async_command("restart")
