@@ -220,6 +220,7 @@ Each notification can be answered once. Buttons of the last 100 notifications of
 | `data.tag` | Replaces the notification with the same tag. Up to 200 characters. |
 | `data.clickAction`, `data.url` | Opened by a click on the notification: a path in Home Assistant, e.g. `/lovelace/door`, or an address with `http://` or `https://`. The first one that is valid counts. |
 | `data.actions` | The first three buttons that can be shown, with `action`, `title` up to 100 characters and `uri` as above. A button that asks for text (`REPLY` or `behavior: textInput`), or one with `action: URI` and an address the computer can't open, is left out. |
+| `data.push.interruption-level` | How important the notification is, as on an iPhone: `passive` is a low priority, `active` a normal one. `time-sensitive` and `critical` are critical: in KDE Plasma such a notification appears also during Do Not Disturb and stays on the screen until you close it. Any other value counts as `active`. |
 | `message: clear_notification` | Removes the notification with the given `data.tag`. |
 
 All other fields are ignored, and so are commands for a phone, such as `command_screen_on` or `TTS`. The event still contains the ignored fields of `data`, e.g. `action_data`.

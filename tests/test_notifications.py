@@ -133,6 +133,7 @@ async def test_notification(
                 {"action": "OPEN_DOOR", "title": "Open", "link": None},
                 {"action": "URI", "title": "Camera", "link": "https://example.com/"},
             ],
+            "urgency": "normal",
         },
     }
     assert (await _sent(hass, agent))["id"] != notification_id
@@ -167,6 +168,7 @@ async def test_entity(
         "tag": None,
         "link": None,
         "buttons": [],
+        "urgency": "normal",
     }
 
 
@@ -379,6 +381,47 @@ async def test_malformed_data(
         [{"action": "1", "title": "2.5", "link": None}] if changed else []
     )
     assert not _warnings(caplog)
+
+
+@pytest.mark.parametrize(
+    ("push", "urgency"),
+    [
+        ({"interruption-level": "passive"}, "low"),
+        ({"interruption-level": "active"}, "normal"),
+        ({"interruption-level": "time-sensitive"}, "critical"),
+        (
+            {
+                "interruption-level": "critical",
+                "sound": {"name": "default", "critical": 1, "volume": 1.0},
+            },
+            "critical",
+        ),
+        ({"interruption-level": "Critical"}, "normal"),
+        ({"interruption-level": None}, "normal"),
+        ({"interruption-level": 1}, "normal"),
+        ({"interruption-level": ["critical"]}, "normal"),
+        ({"interruption-level": {"critical": 1}}, "normal"),
+        ({}, "normal"),
+        (None, "normal"),
+        ("critical", "normal"),
+        (["interruption-level"], "normal"),
+    ],
+)
+async def test_urgency(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    push: Any,
+    urgency: str,
+) -> None:
+    """The level for iOS sets the urgency and stays unchanged in the event."""
+    events = async_capture_events(hass, EVENT)
+    await agent.connect()
+    sent = await _sent(hass, agent, data={"push": push, "actions": [OPEN]})
+    assert sent["urgency"] == urgency
+    await agent.send(type="notification_action", id=sent["id"], action="OPEN")
+    [event] = events
+    assert event.data["push"] == push
 
 
 async def test_largest_notification(
