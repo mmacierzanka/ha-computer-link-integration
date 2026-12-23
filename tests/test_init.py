@@ -29,18 +29,23 @@ from homeassistant.util import dt as dt_util
 from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 
 SWITCH = "switch.my_pc"
-CANCEL = "button.my_pc_cancel_shutdown"
+CANCEL = "button.my_pc_cancel_countdown"
 STATE = "sensor.my_pc_state"
 LOCK = "button.my_pc_lock"
 POWER = "button.my_pc_power_button"
+RESTART = "button.my_pc_restart"
+SYSTEM = "sensor.my_pc_operating_system"
 
 AT = "2026-12-22T20:15:30Z"
+REBOOT = {"os": "Debian GNU/Linux", "shutdown": {"at": AT, "type": "reboot"}}
 UNKNOWN = ("unknown", "unknown", "unavailable")
 ON = ("on", "on", "unavailable")
 OFF = ("off", "off", "unavailable")
 ASLEEP = ("off", "asleep", "unavailable")
 STARTING = ("on", "starting", "unavailable")
 COUNTDOWN = ("off", "shutting_down", "unknown")
+RESTART_COUNTDOWN = ("on", "restarting", "unknown")
+RESTARTING = ("on", "restarting", "unavailable")
 
 
 def _states(hass: HomeAssistant) -> tuple[str, ...]:
@@ -55,6 +60,7 @@ def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
         "cancel": ("button", "press", CANCEL),
         "lock": ("button", "press", LOCK),
         "power": ("button", "press", POWER),
+        "restart": ("button", "press", RESTART),
     }[action]
     return hass.async_create_task(
         hass.services.async_call(domain, service, {"entity_id": entity}, blocking=True)
@@ -206,6 +212,176 @@ async def test_lock(
     await agent.bye("shutdown")
     assert _states(hass) == OFF
     assert hass.states.get(LOCK).state == "unavailable"
+
+
+async def test_operating_system(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """Only a computer that sends its system can be restarted."""
+
+    def states() -> list[str]:
+        return [hass.states.get(entity).state for entity in (SYSTEM, RESTART)]
+
+    assert states() == ["unknown", "unavailable"]
+    await agent.connect()
+    assert _states(hass) == ON
+    assert states() == ["unknown", "unavailable"]
+    await agent.status(os="Debian GNU/Linux")
+    assert states() == ["Debian GNU/Linux", "unknown"]
+    await agent.bye("shutdown")
+    assert states() == ["unknown", "unavailable"]
+
+
+async def test_restart(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+) -> None:
+    """The countdown to a restart leaves the switch on and can be cancelled."""
+    await agent.connect(os="Debian GNU/Linux")
+    call = _act(hass, "restart")
+    command = await agent.command()
+    assert command == {"type": "command", "id": 1, "action": "restart"}
+    await agent.status(**REBOOT)
+    await agent.answer(command)
+    await call
+    assert _states(hass) == RESTART_COUNTDOWN
+    await agent.status(**REBOOT, locked=True)
+    assert _states(hass) == RESTART_COUNTDOWN
+
+    # Neither turning it on nor the power button does anything.
+    await _act(hass, "on")
+    await _act(hass, "power")
+    magic_packet.assert_not_called()
+    for action, sent in (("off", "shutdown"), ("cancel", "cancel_shutdown")):
+        call = _act(hass, action)
+        command = await agent.command()
+        assert command["action"] == sent
+        await agent.answer(command)
+        await call
+
+    await agent.status(shutdown={"at": AT, "type": "added_later"})
+    assert _states(hass)[:2] == COUNTDOWN[:2]
+
+
+@pytest.mark.parametrize("how", ["bye", "bye_without_countdown", "lost", "no_pong"])
+async def test_restarting(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    magic_packet: MagicMock,
+    how: str,
+) -> None:
+    """The computer has the startup time and 90 seconds to come back."""
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 20})
+    await agent.connect(**({} if how == "bye_without_countdown" else REBOOT))
+    if how == "lost":
+        await agent.websocket.close(code=1001)
+        await agent.settle()
+        assert _states(hass) == RESTART_COUNTDOWN
+        # Another loss doesn't start the time again.
+        cancel = loaded.runtime_data._cancel_restart
+        await (await agent.open()).close()
+        await agent.settle()
+        assert loaded.runtime_data._cancel_restart is cancel
+        await pass_time(hass, 11)
+    elif how == "no_pong":
+        coordinator = loaded.runtime_data
+        coordinator._async_detach(coordinator._connection, at_once=True)
+    else:
+        await agent.bye("restart")
+    assert _states(hass) == RESTARTING
+    assert await _fails(_act(hass, "off")) == "not_connected"
+
+    # A magic packet doesn't end it.
+    await _act(hass, "on")
+    magic_packet.assert_called_once()
+    assert _states(hass) == RESTARTING
+    await pass_time(hass, 108)
+    assert _states(hass) == RESTARTING
+    await pass_time(hass, 111)
+    assert _states(hass) == OFF
+
+
+@pytest.mark.parametrize("then", ["status", "shutdown", "sleep", "unpaired", "reload"])
+async def test_restarting_ends(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, then: str
+) -> None:
+    """A status, a bye with another reason or a reload ends it at once."""
+    await agent.connect(**REBOOT)
+    await agent.bye("restart")
+    assert _states(hass) == RESTARTING
+    coordinator = loaded.runtime_data
+    if then == "status":
+        await agent.connect()
+        assert _states(hass) == ON
+    elif then == "reload":
+        await hass.config_entries.async_reload(loaded.entry_id)
+        assert _states(hass) == UNKNOWN
+    else:
+        await agent.open()
+        await agent.bye(then)
+        assert _states(hass) == (ASLEEP if then == "sleep" else OFF)
+    assert coordinator._cancel_restart is None
+
+
+@pytest.mark.parametrize("reason", ["shutdown", "sleep", "unpaired", "added_later"])
+async def test_bye_during_countdown_to_restart(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, reason: str
+) -> None:
+    """Another reason than a restart counts more than the countdown."""
+    await agent.connect(**REBOOT)
+    await agent.bye(reason)
+    assert _states(hass) == (ASLEEP if reason == "sleep" else OFF)
+
+
+@pytest.mark.parametrize("how", ["bye", "lost"])
+async def test_restarting_without_startup_time(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, how: str
+) -> None:
+    """With 0 the computer is only disconnected."""
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 0})
+    await agent.connect(**REBOOT)
+    if how == "bye":
+        await agent.bye("restart")
+    else:
+        await agent.websocket.close(code=1001)
+        await agent.settle()
+        await pass_time(hass, 11)
+    assert _states(hass) == OFF
+
+
+async def test_starting_after_restarting(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """A packet sent late in the restart still has its own startup time."""
+    await agent.connect()
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 1})
+    await agent.bye("restart")
+    hass.config_entries.async_update_entry(loaded, options={"startup_time": 200})
+    await _act(hass, "on")
+    assert _states(hass) == RESTARTING
+    await pass_time(hass, 92)
+    assert _states(hass) == STARTING
+
+
+async def test_renamed_button_keeps_its_id(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """Automations of an existing installation still find Cancel countdown."""
+    old = er.async_get(hass).async_get_or_create(
+        "button",
+        DOMAIN,
+        f"{entry.entry_id}_cancel_shutdown",
+        config_entry=entry,
+        suggested_object_id="my_pc_cancel_shutdown",
+    )
+    await setup(hass, entry)
+    state = hass.states.get(old.entity_id)
+    assert state.entity_id == "button.my_pc_cancel_shutdown"
+    assert state.name == "my-pc Cancel countdown"
+    assert hass.states.get(CANCEL) is None
 
 
 @pytest.mark.parametrize("then", ["dead_connection", "wake_failed", "no_startup"])
@@ -425,6 +601,12 @@ async def test_second_connection_without_status(
         {"shutdown": {}},
         {"shutdown": {"at": None}},
         {"shutdown": AT},
+        {"shutdown": {"at": AT, "type": None}},
+        {"os": None},
+        {"os": ""},
+        {"os": "x" * 101},
+        '{"type": "notification_action", "id": "x"}',
+        '{"type": "notification_action", "id": 1, "action": "x"}',
         {"locked": 1},
         {"locked": "no"},
         {"mac": ""},
@@ -581,6 +763,7 @@ async def test_no_result(
         ("internal", "internal", "the reason"),
         ("no_session", "no_session", "nobody is logged in"),
         ("lock_unconfirmed", "lock_unconfirmed", "may be locked or not"),
+        ("not_shown", "not_shown", "the reason"),
         ("added_later", "command_failed", "the reason"),
     ],
 )

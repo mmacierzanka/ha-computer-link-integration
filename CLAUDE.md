@@ -20,6 +20,8 @@ The program and the integration always have the same version number, raised in b
 - `pairing.py`: codes of the open config flows (memory only) and the keys given out for them. The entry stores only the SHA-256 hash of the key.
 - `config_flow.py`: shows the code in a progress step. Its last step is run by the browser or, 10 seconds later, by the integration, and must take effect once.
 - `coordinator.py`: the connection, its commands and the state for the entities, which outlives a short interruption.
+- `notifications.py`: turns a notification written for the companion app into what is sent to the computer and what the event contains.
+- `services.py`: one `notify` action for each loaded entry, named after the entry.
 - `protocol.py`: versions and validation of messages.
 
 ## Rules that are easy to break
@@ -28,7 +30,9 @@ The program and the integration always have the same version number, raised in b
 - Never queue or repeat a command, and keep `PARALLEL_UPDATES = 0`: a command must not reach the computer late.
 - Don't reload the entry when the key, the `agent_id` or the MAC address changes: it aborts the open reauthentication.
 - The handler of the WebSocket is cancelled when the connection breaks, so its `finally` must not await. Never wait for an old connection to close.
-- The code and the key never appear in logs, diagnostics or addresses.
+- The action that sends a notification never raises because of the computer or its data, and never waits: one script sends to several devices.
+- Don't add a legacy notify platform for it. It would also register `notify.notify` when it comes first.
+- The code and the key never appear in logs, diagnostics or addresses, the content of notifications never in logs or diagnostics.
 
 ## Conventions
 

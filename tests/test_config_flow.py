@@ -218,7 +218,7 @@ async def test_last_step_cannot_be_cancelled(
     hass: HomeAssistant, agent: FakeAgent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Adding the first computer has nothing left to wait for."""
-    base_platforms = {"button", "sensor", "switch"}
+    base_platforms = {"button", "notify", "sensor", "switch"}
     for platform in base_platforms:
         monkeypatch.delitem(
             sys.modules, f"custom_components.{DOMAIN}.{platform}", raising=False

@@ -1,4 +1,4 @@
-"""Sensor with the state of the computer."""
+"""Sensors with the state of the computer and its operating system."""
 
 from typing import override
 
@@ -17,15 +17,28 @@ async def async_setup_entry(
     entry: AgentConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the sensor."""
-    async_add_entities([StateSensor(entry.runtime_data, "state")])
+    """Set up the sensors."""
+    async_add_entities(
+        [
+            StateSensor(entry.runtime_data, "state"),
+            OperatingSystemSensor(entry.runtime_data, "operating_system"),
+        ]
+    )
 
 
 class StateSensor(AgentEntity, SensorEntity):
     """What the computer is doing."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["off", "starting", "on", "locked", "shutting_down", "asleep"]  # noqa: RUF012
+    _attr_options = [  # noqa: RUF012
+        "off",
+        "starting",
+        "on",
+        "locked",
+        "shutting_down",
+        "restarting",
+        "asleep",
+    ]
 
     @property
     @override
@@ -34,10 +47,22 @@ class StateSensor(AgentEntity, SensorEntity):
         state = self.coordinator.data
         if state.connected:
             if state.shutdown_at is not None:
-                return "shutting_down"
+                return "restarting" if state.restart else "shutting_down"
             return "locked" if state.locked else "on"
+        if self.coordinator.is_restarting:
+            return "restarting"
         if self.coordinator.is_starting:
             return "starting"
         if state.connected is None:
             return None
         return "asleep" if state.asleep else "off"
+
+
+class OperatingSystemSensor(AgentEntity, SensorEntity):
+    """The name of the operating system."""
+
+    @property
+    @override
+    def native_value(self) -> str | None:
+        """Return the name, None without a connection or from an old agent."""
+        return self.coordinator.data.os

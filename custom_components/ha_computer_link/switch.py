@@ -30,15 +30,17 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
     @property
     @override
     def is_on(self) -> bool | None:
-        """Return whether the computer is on or starting, not about to shut down."""
-        if self.coordinator.is_starting:
+        """Return whether the computer is on or will be, not about to shut down."""
+        if self.coordinator.is_restarting or self.coordinator.is_starting:
             return True
         state = self.coordinator.data
-        return state.connected and state.shutdown_at is None
+        return state.connected and (state.shutdown_at is None or state.restart)
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Cancel the pending shutdown, or wake the computer when it is off."""
+        if self.coordinator.is_ready and self.coordinator.data.restart:
+            return
         try:
             await self.coordinator.async_command("cancel_shutdown")
         except NoAnswerError:

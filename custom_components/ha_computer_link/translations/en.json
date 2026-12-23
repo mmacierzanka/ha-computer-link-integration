@@ -33,7 +33,7 @@
         },
         "data_description": {
           "broadcast_address": "Where the Wake-on-LAN packet is sent. Fill it in only if the computer is in a different subnet than Home Assistant: enter the broadcast address of that subnet, e.g. 192.0.2.255. Your router must forward such packets.",
-          "startup_time": "How long the computer is shown as starting after waking, with the switch on. If it doesn't connect in that time, it is shown as off. Enter 0 to always show the actual state."
+          "startup_time": "How long the computer is shown as starting after waking, with the switch on. If it doesn't connect in that time, it is shown as off. After a restart it has 90 seconds more to come back. Enter 0 to always show the actual state."
         }
       }
     },
@@ -44,16 +44,27 @@
   "entity": {
     "button": {
       "cancel_shutdown": {
-        "name": "Cancel shutdown"
+        "name": "Cancel countdown"
       },
       "lock": {
         "name": "Lock"
       },
       "power": {
         "name": "Power button"
+      },
+      "restart": {
+        "name": "Restart"
+      }
+    },
+    "notify": {
+      "notifications": {
+        "name": "Notifications"
       }
     },
     "sensor": {
+      "operating_system": {
+        "name": "Operating system"
+      },
       "state": {
         "name": "State",
         "state": {
@@ -61,6 +72,7 @@
           "locked": "Locked",
           "off": "Off",
           "on": "On",
+          "restarting": "Restarting",
           "shutting_down": "Shutting down",
           "starting": "Starting"
         }
@@ -91,7 +103,7 @@
       "message": "The Wake-on-LAN packet couldn't be sent: {error}"
     },
     "blocked": {
-      "message": "Another program on the computer is blocking shutdown, for example a system update. Try again later."
+      "message": "Another program on the computer is blocking shutdown and restart, for example a system update. Try again later."
     },
     "unknown_action": {
       "message": "The program on the computer doesn't know this command. Update HA Computer Link on the computer."
@@ -104,6 +116,9 @@
     },
     "lock_unconfirmed": {
       "message": "The computer didn't confirm that the screen is locked. It may be locked or not: check it."
+    },
+    "not_shown": {
+      "message": "The computer couldn't show the notification: {message}"
     },
     "command_failed": {
       "message": "The computer refused the command: {message}"

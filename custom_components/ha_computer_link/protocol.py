@@ -79,7 +79,18 @@ _MESSAGES = {
             "time": _utc,
             "version": str,
             "hostname": str,
-            "shutdown": probatio.Any(None, _schema({"at": _utc})),
+            # Missing before 0.5.0.
+            probatio.Optional("os"): probatio.All(str, probatio.Length(min=1, max=100)),
+            "shutdown": probatio.Any(
+                None,
+                _schema(
+                    {
+                        "at": _utc,
+                        # Missing before 0.5.0.
+                        probatio.Optional("type", default="poweroff"): str,
+                    }
+                ),
+            ),
             # Missing before 0.4.0.
             probatio.Optional("locked", default=None): probatio.Any(None, bool),
             "mac": probatio.Any(
@@ -99,6 +110,7 @@ _MESSAGES = {
         ),
     ),
     "bye": _schema({"reason": str}),
+    "notification_action": _schema({"id": str, "action": str}),
 }
 
 

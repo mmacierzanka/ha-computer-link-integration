@@ -1,6 +1,7 @@
 """The connection to one computer and the state that the entities show."""
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -13,7 +14,13 @@ import wakeonlan
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
-from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    EventOrigin,
+    HassJob,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
@@ -21,6 +28,13 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
+from .notifications import (
+    DATA_NOTIFICATIONS,
+    EVENT_NOTIFICATION_ACTION,
+    MAX_REMEMBERED,
+    SentNotification,
+    create_command,
+)
 from .protocol import (
     CLOSE_PROTOCOL_ERROR,
     CLOSE_REPLACED,
@@ -34,12 +48,15 @@ SETUP_GRACE = 60
 RECONNECT_GRACE = 10
 STATUS_TIMEOUT = 10
 RESULT_TIMEOUT = 10
+# How long systemd lets a service stop by default.
+RESTART_EXTRA_TIME = 90
 
 COMMAND_ERRORS = {
     "blocked",
     "internal",
     "lock_unconfirmed",
     "no_session",
+    "not_shown",
     "unknown_action",
 }
 
@@ -60,6 +77,8 @@ class AgentState:
 
     connected: bool | None = None  # None until it is known after the setup.
     shutdown_at: datetime | None = None
+    restart: bool = False  # The pending shutdown is a restart.
+    os: str | None = None  # None before 0.5.0.
     version: str | None = None
     locked: bool | None = None  # None when there is nothing to lock.
     asleep: bool = False
@@ -93,6 +112,10 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._stopped = False
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._cancel_startup: CALLBACK_TYPE | None = None
+        self._cancel_restart: CALLBACK_TYPE | None = None
+        self._notifications = hass.data.setdefault(DATA_NOTIFICATIONS, {}).setdefault(
+            entry.entry_id, {}
+        )
         self._async_disconnect_later(SETUP_GRACE)
 
     @override
@@ -168,20 +191,34 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                     command.set_result(message)
             case "bye":
                 self._async_cancel_startup()
-                self.data = replace(self.data, asleep=message["reason"] == "sleep")
+                self._async_cancel_restart()
+                self.data = replace(
+                    self.data,
+                    asleep=message["reason"] == "sleep",
+                    shutdown_at=None,
+                    restart=False,
+                )
+                if message["reason"] == "restart":
+                    self._async_restarting()
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
                     self._async_unpair()
+            case "notification_action":
+                self._async_handle_answer(message["id"], message["action"])
 
     @callback
     def _async_handle_status(self, status: dict[str, Any]) -> None:
         """Show the new state and remember the MAC address for waking."""
         self._async_cancel_timer()
         self._async_cancel_startup()
+        self._async_cancel_restart()
+        shutdown = status["shutdown"]
         self.async_set_updated_data(
             AgentState(
                 connected=True,
-                shutdown_at=status["shutdown"] and status["shutdown"]["at"],
+                shutdown_at=shutdown and shutdown["at"],
+                restart=shutdown is not None and shutdown["type"] == "reboot",
+                os=status.get("os"),
                 version=status["version"],
                 locked=status["locked"],
             )
@@ -223,6 +260,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._stopped = True
         self._async_cancel_timer()
         self._async_cancel_startup()
+        self._async_cancel_restart()
         self.async_drop_connection()
 
     @callback
@@ -236,6 +274,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 command.set_result(None)
         if self._stopped:
             return
+        if self.data.restart and self._cancel_restart is None:
+            self._async_restarting()
         if at_once:
             self._async_disconnected()
         elif self.data.connected and self._cancel_timer is None:
@@ -260,7 +300,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Show the computer as disconnected."""
         self._async_cancel_timer()
         self.async_set_updated_data(
-            replace(self.data, connected=False, shutdown_at=None, locked=None)
+            replace(
+                self.data,
+                connected=False,
+                shutdown_at=None,
+                restart=False,
+                os=None,
+                locked=None,
+            )
         )
 
     @callback
@@ -275,6 +322,37 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._async_cancel_startup()
         self.async_update_listeners()
 
+    @callback
+    def _async_restarting(self) -> None:
+        """Expect the computer back, unless the startup time is turned off."""
+        if seconds := self._startup_time:
+            self._cancel_restart = async_call_later(
+                self.hass,
+                seconds + RESTART_EXTRA_TIME,
+                HassJob(self._async_restart_over, cancel_on_shutdown=True),
+            )
+
+    @callback
+    def _async_cancel_restart(self) -> None:
+        if self._cancel_restart:
+            self._cancel_restart()
+            self._cancel_restart = None
+
+    @callback
+    def _async_restart_over(self, _now: datetime) -> None:
+        """Show the actual state of a computer that didn't come back in time."""
+        self._async_cancel_restart()
+        self.async_update_listeners()
+
+    @property
+    def _startup_time(self) -> float:
+        return self.config_entry.options.get(CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME)
+
+    @property
+    def is_restarting(self) -> bool:
+        """Return whether the computer went to restart and hasn't connected yet."""
+        return self._cancel_restart is not None
+
     @property
     def is_starting(self) -> bool:
         """Return whether the computer was woken and hasn't connected yet."""
@@ -285,7 +363,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Return whether a command can be sent now."""
         return self._connection is not None and self._connection.ready
 
-    async def async_command(self, action: str) -> None:
+    async def async_command(self, action: str, **fields: Any) -> None:
         """Send a command and wait until the computer confirms it."""
         connection = self._connection
         if connection is None or not connection.ready:
@@ -296,7 +374,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         try:
             async with asyncio.timeout(RESULT_TIMEOUT):
                 await connection.websocket.send_str(
-                    json_dumps({"type": "command", "id": command_id, "action": action})
+                    json_dumps(
+                        {
+                            "type": "command",
+                            "id": command_id,
+                            "action": action,
+                            **fields,
+                        }
+                    )
                 )
                 result = await command
         except (TimeoutError, ConnectionError) as err:
@@ -313,6 +398,54 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 translation_key=code if code in COMMAND_ERRORS else "command_failed",
                 translation_placeholders={"message": " ".join(text.split())[:200]},
             )
+
+    @callback
+    def async_notify(
+        self, message: str, title: str | None, data: Mapping[Any, Any] | None = None
+    ) -> None:
+        """Send a notification in the background. Never raises, whatever is in data."""
+        if (created := create_command(message, title, data or {})) is None:
+            return
+        command, sent = created
+        # The task starts at once, which keeps the order of the calls.
+        self.hass.async_create_background_task(
+            self._async_send_notification(command, sent), f"{DOMAIN} notify {self.name}"
+        )
+
+    async def _async_send_notification(
+        self, command: dict[str, Any], sent: SentNotification | None
+    ) -> None:
+        """Send a notification and log why it wasn't shown."""
+        notification_id = command["notification"]["id"] if sent else None
+        if sent and self.is_ready:
+            self._notifications[notification_id] = sent
+            if len(self._notifications) > MAX_REMEMBERED:
+                del self._notifications[next(iter(self._notifications))]
+        try:
+            await self.async_command(**command)
+        except HomeAssistantError as err:
+            if not isinstance(err, NoAnswerError):
+                self._notifications.pop(notification_id, None)
+            _LOGGER.warning(
+                "Notification for %s failed: %s", self.config_entry.title, err
+            )
+
+    @callback
+    def _async_handle_answer(self, notification_id: str, action: str) -> None:
+        """Fire the event of the companion app for a button that was sent."""
+        sent = self._notifications.get(notification_id)
+        if sent is None or action not in sent.actions:
+            _LOGGER.warning(
+                "Ignored an answer from %s to an unknown notification",
+                self.config_entry.title,
+            )
+            return
+        del self._notifications[notification_id]
+        self.hass.bus.async_fire(
+            EVENT_NOTIFICATION_ACTION,
+            {**sent.event_data, "action": action},
+            EventOrigin.remote,
+        )
 
     async def async_wake(self) -> None:
         """Send a magic packet to the computer."""
@@ -335,7 +468,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         if self._stopped:
             return
         self._async_cancel_startup()
-        if seconds := entry.options.get(CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME):
+        if seconds := self._startup_time:
             self._cancel_startup = async_call_later(
                 self.hass,
                 seconds,
