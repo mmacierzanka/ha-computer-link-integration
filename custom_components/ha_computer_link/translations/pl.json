@@ -77,6 +77,27 @@
           "starting": "Uruchamia się"
         }
       }
+    },
+    "switch": {
+      "computer": {
+        "state_attributes": {
+          "computer_state": {
+            "name": "Stan",
+            "state": {
+              "asleep": "Uśpiony",
+              "locked": "Zablokowany",
+              "off": "Wyłączony",
+              "on": "Włączony",
+              "restarting": "Restartuje się",
+              "shutting_down": "Wyłącza się",
+              "starting": "Uruchamia się"
+            }
+          },
+          "operating_system": {
+            "name": "System operacyjny"
+          }
+        }
+      }
     }
   },
   "issues": {

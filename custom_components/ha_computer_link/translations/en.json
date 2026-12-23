@@ -77,6 +77,27 @@
           "starting": "Starting"
         }
       }
+    },
+    "switch": {
+      "computer": {
+        "state_attributes": {
+          "computer_state": {
+            "name": "State",
+            "state": {
+              "asleep": "Asleep",
+              "locked": "Locked",
+              "off": "Off",
+              "on": "On",
+              "restarting": "Restarting",
+              "shutting_down": "Shutting down",
+              "starting": "Starting"
+            }
+          },
+          "operating_system": {
+            "name": "Operating system"
+          }
+        }
+      }
     }
   },
   "issues": {

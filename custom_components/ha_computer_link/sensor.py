@@ -44,18 +44,7 @@ class StateSensor(AgentEntity, SensorEntity):
     @override
     def native_value(self) -> str | None:
         """Return the state, None until it is known after the setup."""
-        state = self.coordinator.data
-        if state.connected:
-            if state.shutdown_at is not None:
-                return "restarting" if state.restart else "shutting_down"
-            return "locked" if state.locked else "on"
-        if self.coordinator.is_restarting:
-            return "restarting"
-        if self.coordinator.is_starting:
-            return "starting"
-        if state.connected is None:
-            return None
-        return "asleep" if state.asleep else "off"
+        return self.coordinator.computer_state
 
 
 class OperatingSystemSensor(AgentEntity, SensorEntity):

@@ -23,6 +23,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -49,6 +50,10 @@ RESTARTING = ("on", "restarting", "unavailable")
 
 
 def _states(hass: HomeAssistant) -> tuple[str, ...]:
+    """Return the main states. The attributes of the switch always match the sensors."""
+    attributes = hass.states.get(SWITCH).attributes
+    for key, sensor in (("computer_state", STATE), ("operating_system", SYSTEM)):
+        assert (attributes[key] or "unknown") == hass.states.get(sensor).state
     return tuple(hass.states.get(entity).state for entity in (SWITCH, STATE, CANCEL))
 
 
@@ -228,8 +233,33 @@ async def test_operating_system(
     assert states() == ["unknown", "unavailable"]
     await agent.status(os="Debian GNU/Linux")
     assert states() == ["Debian GNU/Linux", "unknown"]
+    assert _states(hass) == ON
     await agent.bye("shutdown")
     assert states() == ["unknown", "unavailable"]
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_attribute_translations(hass: HomeAssistant, language: str) -> None:
+    """The attributes of the switch are called the same as the sensors."""
+    texts = await async_get_translations(hass, language, "entity", [DOMAIN])
+    prefix = f"component.{DOMAIN}.entity"
+    for sensor, attribute in (
+        ("state", "computer_state"),
+        ("operating_system", "operating_system"),
+    ):
+        old = f"{prefix}.sensor.{sensor}."
+        new = f"{prefix}.switch.computer.state_attributes.{attribute}."
+        expected = {
+            key.removeprefix(old): text
+            for key, text in texts.items()
+            if key.startswith(old)
+        }
+        assert expected
+        assert expected == {
+            key.removeprefix(new): text
+            for key, text in texts.items()
+            if key.startswith(new)
+        }
 
 
 async def test_restart(

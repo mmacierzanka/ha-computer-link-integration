@@ -75,7 +75,7 @@ The previous key stops working as soon as the new code is used.
 
 | Entity | Description |
 |---|---|
-| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. |
+| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. Its attributes `computer_state` and `operating_system` have the same values as the two sensors below, so that one card can show everything. |
 | Sensor **State** | What the computer is doing, see below. |
 | Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |

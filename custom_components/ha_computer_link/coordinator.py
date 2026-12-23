@@ -359,6 +359,22 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         return self._cancel_startup is not None and not self.is_ready
 
     @property
+    def computer_state(self) -> str | None:
+        """Return what the computer is doing, None until it is known."""
+        state = self.data
+        if state.connected:
+            if state.shutdown_at is not None:
+                return "restarting" if state.restart else "shutting_down"
+            return "locked" if state.locked else "on"
+        if self.is_restarting:
+            return "restarting"
+        if self.is_starting:
+            return "starting"
+        if state.connected is None:
+            return None
+        return "asleep" if state.asleep else "off"
+
+    @property
     def is_ready(self) -> bool:
         """Return whether a command can be sent now."""
         return self._connection is not None and self._connection.ready
