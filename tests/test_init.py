@@ -32,7 +32,7 @@ from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 SWITCH = "switch.my_pc"
 CANCEL = "button.my_pc_cancel_countdown"
 STATE = "sensor.my_pc_state"
-SCREEN = "lock.my_pc_screen"
+SCREEN = "lock.my_pc_screen_lock"
 POWER = "button.my_pc_power_button"
 RESTART = "button.my_pc_restart"
 SYSTEM = "sensor.my_pc_operating_system"
@@ -853,7 +853,7 @@ async def test_no_result(
         ("internal", "internal", "the reason"),
         ("no_session", "no_session", "nobody is logged in"),
         ("lock_unconfirmed", "lock_unconfirmed", "may be locked or not"),
-        ("unlock_not_allowed", "unlock_not_allowed", "Allow it in"),
+        ("unlock_not_allowed", "unlock_not_allowed", "Make sure that the option"),
         ("unlock_unconfirmed", "unlock_unconfirmed", "may be locked or not"),
         ("not_shown", "not_shown", "the reason"),
         ("added_later", "command_failed", "the reason"),

@@ -5,8 +5,8 @@ Home Assistant integration for [HA Computer Link](https://github.com/mmacierzank
 - **Turn on** with Wake-on-LAN.
 - **Shut down** and **restart** after a countdown that can be cancelled.
 - **Lock** the screen, and **unlock** it if you allow that on the computer.
-- **Notifications** on the computer, with buttons, in the format of the companion app.
-- **State** of the computer, also whether it is locked or asleep.
+- **Notifications** on the computer, with a priority and buttons, in the format of the companion app.
+- **State** of the computer, also whether it is locked or asleep, and the name of its operating system.
 - **More coming soon.**
 
 The computer connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
@@ -79,7 +79,7 @@ The previous key stops working as soon as the new code is used.
 | Sensor **State** | What the computer is doing, see below. |
 | Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
-| Lock **Screen** | Locks the screen, and unlocks it if you [allow that](#unlocking-the-screen) on the computer. Available only when the computer is connected and someone is logged in to its desktop. |
+| Lock **Screen lock** | Locks the screen, and unlocks it if you [allow that](#unlocking-the-screen) on the computer. Available only when the computer is connected and someone is logged in to its desktop. |
 | Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
 | Notify entity **Notifications** | Shows a notification with a title and a message. For more use the [action](#notifications). |
@@ -98,7 +98,7 @@ The computer reports every change at once. When it shuts down or goes to sleep, 
 
 ### Unlocking the screen
 
-Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. Without that you can still lock it with the lock **Screen**, but unlocking ends with an error.
+Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. Without that you can still lock it with **Screen lock**, but unlocking ends with an error.
 
 **Once you allow it, whoever controls Home Assistant gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
 
@@ -121,7 +121,7 @@ cards:
     grid_options:
       columns: full
   - type: tile
-    entity: lock.my_pc_screen
+    entity: lock.my_pc_screen_lock
     features:
       - type: lock-commands
     grid_options:
