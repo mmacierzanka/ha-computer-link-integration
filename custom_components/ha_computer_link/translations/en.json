@@ -55,7 +55,7 @@
     },
     "lock": {
       "screen": {
-        "name": "Screen"
+        "name": "Screen lock"
       }
     },
     "notify": {
@@ -141,7 +141,7 @@
       "message": "The computer didn't confirm that the screen is locked. It may be locked or not: check it."
     },
     "unlock_not_allowed": {
-      "message": "Unlocking the screen isn't allowed on the computer. Allow it in the HA Computer Link settings there. It needs version 0.5.0 of the program and an https:// address of Home Assistant."
+      "message": "Unlocking isn't allowed on this computer. Make sure that the option is turned on and supported by the operating system."
     },
     "unlock_unconfirmed": {
       "message": "The computer didn't confirm that the screen is unlocked. It may be locked or not: check it."
