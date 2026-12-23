@@ -34,6 +34,9 @@ APP_COMMANDS = {
     "update_widgets",
 }
 
+# By the interruption level of the companion app for iOS.
+URGENCIES = {"passive": "low", "time-sensitive": "critical", "critical": "critical"}
+
 _REMOVED = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 _LINK = re.compile(r"[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]{1,1000}")
 
@@ -111,6 +114,12 @@ def _button(item: Any) -> dict[str, str | None] | None:
     return {"action": action, "title": title, "link": link}
 
 
+def _urgency(push: Any) -> str:
+    """Return how important the notification is, normal when it isn't known."""
+    level = push.get("interruption-level") if isinstance(push, Mapping) else None
+    return URGENCIES.get(level, "normal") if isinstance(level, str) else "normal"
+
+
 def create_command(
     message: str, title: str | None, data: Mapping[Any, Any]
 ) -> tuple[dict[str, Any], SentNotification | None] | None:
@@ -159,6 +168,7 @@ def create_command(
         "tag": tag,
         "link": _link(data.get("clickAction")) or _link(data.get("url")),
         "buttons": buttons,
+        "urgency": _urgency(data.get("push")),
     }
     return (
         {"action": "notify", "notification": notification},
