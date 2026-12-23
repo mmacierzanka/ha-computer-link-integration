@@ -21,7 +21,7 @@
     },
     "sensor": {
       "operating_system": {
-        "default": "mdi:penguin"
+        "default": "mdi:application-cog-outline"
       },
       "state": {
         "default": "mdi:desktop-tower-monitor",
