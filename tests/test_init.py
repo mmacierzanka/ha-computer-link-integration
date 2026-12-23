@@ -23,6 +23,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -32,6 +33,7 @@ SWITCH = "switch.my_pc"
 CANCEL = "button.my_pc_cancel_countdown"
 STATE = "sensor.my_pc_state"
 LOCK = "button.my_pc_lock"
+SCREEN = "lock.my_pc_screen"
 POWER = "button.my_pc_power_button"
 RESTART = "button.my_pc_restart"
 SYSTEM = "sensor.my_pc_operating_system"
@@ -49,6 +51,10 @@ RESTARTING = ("on", "restarting", "unavailable")
 
 
 def _states(hass: HomeAssistant) -> tuple[str, ...]:
+    """Return the main states. The attributes of the switch always match the sensors."""
+    attributes = hass.states.get(SWITCH).attributes
+    for key, sensor in (("computer_state", STATE), ("operating_system", SYSTEM)):
+        assert (attributes[key] or "unknown") == hass.states.get(sensor).state
     return tuple(hass.states.get(entity).state for entity in (SWITCH, STATE, CANCEL))
 
 
@@ -59,6 +65,8 @@ def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
         "off": ("switch", "turn_off", SWITCH),
         "cancel": ("button", "press", CANCEL),
         "lock": ("button", "press", LOCK),
+        "lock_screen": ("lock", "lock", SCREEN),
+        "unlock_screen": ("lock", "unlock", SCREEN),
         "power": ("button", "press", POWER),
         "restart": ("button", "press", RESTART),
     }[action]
@@ -214,6 +222,71 @@ async def test_lock(
     assert hass.states.get(LOCK).state == "unavailable"
 
 
+async def test_screen_lock(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The lock comes when unlocking is allowed for the first time, and stays."""
+
+    def screen() -> str | None:
+        return state.state if (state := hass.states.get(SCREEN)) else None
+
+    await agent.connect(locked=False)  # An older agent.
+    await agent.status(locked=False, can_unlock=False)
+    await hass.async_block_till_done()
+    assert screen() is None
+    assert SCREEN not in er.async_get(hass).entities
+
+    await agent.status(locked=False, can_unlock=True)
+    await hass.async_block_till_done()
+    assert screen() == "unlocked"
+    attributes = hass.states.get(SCREEN).attributes
+    assert attributes["supported_features"] == 0
+    assert "code_format" not in attributes
+
+    for action, sent, locked in (
+        ("lock_screen", "lock", True),
+        ("unlock_screen", "unlock", False),
+    ):
+        call = _act(hass, action)
+        command = await agent.command()
+        assert command["action"] == sent
+        await agent.status(locked=locked, can_unlock=True)
+        await agent.answer(command)
+        await call
+        assert screen() == ("locked" if locked else "unlocked")
+
+    for status in ({"locked": None, "can_unlock": True}, {"locked": True}):
+        await agent.status(**status)
+        assert screen() == "unavailable"
+        await agent.status(locked=True, can_unlock=True)
+        assert screen() == "locked"
+    await agent.bye("shutdown")
+    assert screen() == "unavailable"
+
+    # It is known now, so it doesn't wait for the computer.
+    await hass.config_entries.async_reload(loaded.entry_id)
+    await hass.async_block_till_done()
+    assert screen() == "unavailable"
+    assert not hass.states.get(SCREEN).attributes.get("restored")
+    await agent.connect(locked=True, can_unlock=True)
+    assert screen() == "locked"
+
+
+@pytest.mark.parametrize(
+    "error", ["unlock_not_allowed", "unlock_unconfirmed", "no_session"]
+)
+async def test_refused_unlock(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, error: str
+) -> None:
+    """The lock keeps the state that the computer reports."""
+    await agent.connect(locked=True, can_unlock=True)
+    await hass.async_block_till_done()
+    call = _act(hass, "unlock_screen")
+    await agent.answer(await agent.command(), {"code": error, "message": "reason"})
+    assert await _fails(call) == error
+    assert hass.states.get(SCREEN).state == "locked"
+
+
 async def test_operating_system(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
@@ -228,8 +301,33 @@ async def test_operating_system(
     assert states() == ["unknown", "unavailable"]
     await agent.status(os="Debian GNU/Linux")
     assert states() == ["Debian GNU/Linux", "unknown"]
+    assert _states(hass) == ON
     await agent.bye("shutdown")
     assert states() == ["unknown", "unavailable"]
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_attribute_translations(hass: HomeAssistant, language: str) -> None:
+    """The attributes of the switch are called the same as the sensors."""
+    texts = await async_get_translations(hass, language, "entity", [DOMAIN])
+    prefix = f"component.{DOMAIN}.entity"
+    for sensor, attribute in (
+        ("state", "computer_state"),
+        ("operating_system", "operating_system"),
+    ):
+        old = f"{prefix}.sensor.{sensor}."
+        new = f"{prefix}.switch.computer.state_attributes.{attribute}."
+        expected = {
+            key.removeprefix(old): text
+            for key, text in texts.items()
+            if key.startswith(old)
+        }
+        assert expected
+        assert expected == {
+            key.removeprefix(new): text
+            for key, text in texts.items()
+            if key.startswith(new)
+        }
 
 
 async def test_restart(
@@ -609,6 +707,8 @@ async def test_second_connection_without_status(
         '{"type": "notification_action", "id": 1, "action": "x"}',
         {"locked": 1},
         {"locked": "no"},
+        {"can_unlock": None},
+        {"can_unlock": 1},
         {"mac": ""},
         {"mac": "AA:BB:CC:DD:EE:FF"},
         {"mac": f"{MAC}\n"},
@@ -763,6 +863,8 @@ async def test_no_result(
         ("internal", "internal", "the reason"),
         ("no_session", "no_session", "nobody is logged in"),
         ("lock_unconfirmed", "lock_unconfirmed", "may be locked or not"),
+        ("unlock_not_allowed", "unlock_not_allowed", "Allow it in"),
+        ("unlock_unconfirmed", "unlock_unconfirmed", "may be locked or not"),
         ("not_shown", "not_shown", "the reason"),
         ("added_later", "command_failed", "the reason"),
     ],

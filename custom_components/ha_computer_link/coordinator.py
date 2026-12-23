@@ -58,6 +58,8 @@ COMMAND_ERRORS = {
     "no_session",
     "not_shown",
     "unknown_action",
+    "unlock_not_allowed",
+    "unlock_unconfirmed",
 }
 
 type AgentConfigEntry = ConfigEntry[AgentCoordinator]
@@ -81,6 +83,7 @@ class AgentState:
     os: str | None = None  # None before 0.5.0.
     version: str | None = None
     locked: bool | None = None  # None when there is nothing to lock.
+    can_unlock: bool = False  # Whether the user allowed it on the computer.
     asleep: bool = False
 
 
@@ -221,6 +224,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 os=status.get("os"),
                 version=status["version"],
                 locked=status["locked"],
+                can_unlock=status["can_unlock"],
             )
         )
         entry = self.config_entry
@@ -307,6 +311,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 restart=False,
                 os=None,
                 locked=None,
+                can_unlock=False,
             )
         )
 
@@ -357,6 +362,22 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
     def is_starting(self) -> bool:
         """Return whether the computer was woken and hasn't connected yet."""
         return self._cancel_startup is not None and not self.is_ready
+
+    @property
+    def computer_state(self) -> str | None:
+        """Return what the computer is doing, None until it is known."""
+        state = self.data
+        if state.connected:
+            if state.shutdown_at is not None:
+                return "restarting" if state.restart else "shutting_down"
+            return "locked" if state.locked else "on"
+        if self.is_restarting:
+            return "restarting"
+        if self.is_starting:
+            return "starting"
+        if state.connected is None:
+            return None
+        return "asleep" if state.asleep else "off"
 
     @property
     def is_ready(self) -> bool:

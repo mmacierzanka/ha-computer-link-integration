@@ -56,6 +56,11 @@
         "name": "Restart"
       }
     },
+    "lock": {
+      "screen": {
+        "name": "Screen"
+      }
+    },
     "notify": {
       "notifications": {
         "name": "Notifications"
@@ -75,6 +80,27 @@
           "restarting": "Restarting",
           "shutting_down": "Shutting down",
           "starting": "Starting"
+        }
+      }
+    },
+    "switch": {
+      "computer": {
+        "state_attributes": {
+          "computer_state": {
+            "name": "State",
+            "state": {
+              "asleep": "Asleep",
+              "locked": "Locked",
+              "off": "Off",
+              "on": "On",
+              "restarting": "Restarting",
+              "shutting_down": "Shutting down",
+              "starting": "Starting"
+            }
+          },
+          "operating_system": {
+            "name": "Operating system"
+          }
         }
       }
     }
@@ -112,10 +138,16 @@
       "message": "The computer couldn't carry out the command: {message}"
     },
     "no_session": {
-      "message": "There is no screen to lock, because nobody is logged in to the desktop of the computer."
+      "message": "There is no screen to lock or unlock, because nobody is logged in to the desktop of the computer."
     },
     "lock_unconfirmed": {
       "message": "The computer didn't confirm that the screen is locked. It may be locked or not: check it."
+    },
+    "unlock_not_allowed": {
+      "message": "Unlocking the screen isn't allowed on the computer. Allow it in the HA Computer Link settings there. It also needs an https:// address of Home Assistant."
+    },
+    "unlock_unconfirmed": {
+      "message": "The computer didn't confirm that the screen is unlocked. It may be locked or not: check it."
     },
     "not_shown": {
       "message": "The computer couldn't show the notification: {message}"

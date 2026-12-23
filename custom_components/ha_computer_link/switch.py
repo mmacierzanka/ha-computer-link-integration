@@ -36,6 +36,15 @@ class ComputerSwitch(AgentEntity, SwitchEntity):
         state = self.coordinator.data
         return state.connected and (state.shutdown_at is None or state.restart)
 
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what the sensors show: a tile card has attributes of one entity."""
+        return {
+            "computer_state": self.coordinator.computer_state,
+            "operating_system": self.coordinator.data.os,
+        }
+
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Cancel the pending shutdown, or wake the computer when it is off."""

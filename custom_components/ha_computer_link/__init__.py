@@ -19,6 +19,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [
     Platform.BUTTON,
+    Platform.LOCK,
     Platform.NOTIFY,
     Platform.SENSOR,
     Platform.SWITCH,

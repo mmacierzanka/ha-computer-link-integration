@@ -93,6 +93,8 @@ _MESSAGES = {
             ),
             # Missing before 0.4.0.
             probatio.Optional("locked", default=None): probatio.Any(None, bool),
+            # Missing before 0.5.0.
+            probatio.Optional("can_unlock", default=False): bool,
             "mac": probatio.Any(
                 None,
                 probatio.All(str, probatio.Match(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z")),

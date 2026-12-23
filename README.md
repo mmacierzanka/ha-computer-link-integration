@@ -4,7 +4,7 @@ Home Assistant integration for [HA Computer Link](https://github.com/mmacierzank
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down** and **restart** after a countdown that can be cancelled.
-- **Lock** the screen.
+- **Lock** the screen, and **unlock** it if you allow that on the computer.
 - **Notifications** on the computer, with buttons, in the format of the companion app.
 - **State** of the computer, also whether it is locked or asleep.
 - **More coming soon.**
@@ -13,7 +13,7 @@ The computer connects to Home Assistant, never the other way round, so it needs 
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications and the name of the operating system need 0.5.0.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0.
 
 ### From the Marketplace or HACS
 
@@ -75,11 +75,12 @@ The previous key stops working as soon as the new code is used.
 
 | Entity | Description |
 |---|---|
-| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. |
+| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. Its attributes `computer_state` and `operating_system` have the same values as the two sensors below, so that one card can show everything. |
 | Sensor **State** | What the computer is doing, see below. |
 | Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
-| Button **Lock** | Locks the screen. Available only when someone is logged in to the desktop and the screen is unlocked. There is no unlocking. |
+| Button **Lock** | Locks the screen. Available only when someone is logged in to the desktop and the screen is unlocked. |
+| Lock **Screen** | Locks and unlocks the screen. It appears only after you [allow unlocking](#unlocking-the-screen) on the computer. |
 | Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
 | Notify entity **Notifications** | Shows a notification with a title and a message. For more use the [action](#notifications). |
@@ -95,6 +96,53 @@ The previous key stops working as soon as the new code is used.
 | Asleep | `asleep` | The computer went to sleep. Shown until it connects or is starting, or until Home Assistant restarts. |
 
 The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
+
+### Unlocking the screen
+
+Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. The lock **Screen** then appears by itself.
+
+**Whoever controls Home Assistant then gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
+
+The lock is available when the computer is connected and someone is logged in to its desktop. When you no longer allow unlocking, it becomes unavailable but isn't removed, so that your dashboards stay as they are. The button **Lock** works in either case.
+
+### Dashboard example
+
+A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown or a restart also the button that cancels the countdown. Change the entity IDs to yours, and leave the second card out if you don't allow unlocking.
+
+```yaml
+type: grid
+cards:
+  - type: tile
+    entity: switch.my_pc
+    state_content:
+      - computer_state
+      - operating_system
+      - last_updated
+    features_position: inline
+    features:
+      - type: toggle
+    grid_options:
+      columns: full
+  - type: tile
+    entity: lock.my_pc_screen
+    features:
+      - type: lock-commands
+    grid_options:
+      columns: full
+  - type: tile
+    entity: button.my_pc_cancel_countdown
+    hide_state: true
+    features:
+      - type: button
+    grid_options:
+      columns: full
+    visibility:
+      - condition: state
+        entity: sensor.my_pc_state
+        state:
+          - shutting_down
+          - restarting
+```
 
 ### Computer startup time
 
@@ -183,7 +231,7 @@ All other fields are ignored, and so are commands for a phone, such as `command_
 
 - A computer without a connection can't be shut down or restarted. Turning the switch off then gives an error, and nothing is kept for later: a computer that connects afterwards doesn't shut down by surprise.
 - When the computer doesn't confirm a command within 10 seconds, the action fails, but the computer may still have received it. Check the state a moment later.
-- When the desktop doesn't confirm that it locked the screen, the action fails too. The screen may be locked or not.
+- When the desktop doesn't confirm that it locked or unlocked the screen, the action fails too. The screen may be locked or not.
 - Waking works only after the computer has connected at least once, because that is how Home Assistant learns its MAC address.
 - Wake-on-LAN must be turned on in the computer's firmware and network card. The `wake_on_lan` integration isn't needed.
 

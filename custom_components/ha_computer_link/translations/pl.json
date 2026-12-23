@@ -56,6 +56,11 @@
         "name": "Uruchom ponownie"
       }
     },
+    "lock": {
+      "screen": {
+        "name": "Ekran"
+      }
+    },
     "notify": {
       "notifications": {
         "name": "Powiadomienia"
@@ -75,6 +80,27 @@
           "restarting": "Restartuje się",
           "shutting_down": "Wyłącza się",
           "starting": "Uruchamia się"
+        }
+      }
+    },
+    "switch": {
+      "computer": {
+        "state_attributes": {
+          "computer_state": {
+            "name": "Stan",
+            "state": {
+              "asleep": "Uśpiony",
+              "locked": "Zablokowany",
+              "off": "Wyłączony",
+              "on": "Włączony",
+              "restarting": "Restartuje się",
+              "shutting_down": "Wyłącza się",
+              "starting": "Uruchamia się"
+            }
+          },
+          "operating_system": {
+            "name": "System operacyjny"
+          }
         }
       }
     }
@@ -112,10 +138,16 @@
       "message": "Komputer nie mógł wykonać polecenia: {message}"
     },
     "no_session": {
-      "message": "Nie ma ekranu do zablokowania, bo nikt nie jest zalogowany do pulpitu komputera."
+      "message": "Nie ma ekranu do zablokowania ani odblokowania, bo nikt nie jest zalogowany do pulpitu komputera."
     },
     "lock_unconfirmed": {
       "message": "Komputer nie potwierdził zablokowania ekranu. Ekran może być zablokowany albo nie: sprawdź to."
+    },
+    "unlock_not_allowed": {
+      "message": "Odblokowywanie ekranu nie jest dozwolone na komputerze. Zezwól na nie w ustawieniach HA Computer Link na komputerze. Wymaga ono też adresu Home Assistanta z https://."
+    },
+    "unlock_unconfirmed": {
+      "message": "Komputer nie potwierdził odblokowania ekranu. Ekran może być zablokowany albo nie: sprawdź to."
     },
     "not_shown": {
       "message": "Komputer nie mógł pokazać powiadomienia: {message}"
