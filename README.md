@@ -3,8 +3,9 @@
 Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link), which connects your computer to Home Assistant.
 
 - **Turn on** with Wake-on-LAN.
-- **Shut down** after a countdown that can be cancelled.
+- **Shut down** and **restart** after a countdown that can be cancelled.
 - **Lock** the screen.
+- **Notifications** on the computer, with buttons, in the format of the companion app.
 - **State** of the computer, also whether it is locked or asleep.
 - **More coming soon.**
 
@@ -12,7 +13,7 @@ The computer connects to Home Assistant, never the other way round, so it needs 
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications and the name of the operating system need 0.5.0.
 
 ### From the Marketplace or HACS
 
@@ -58,7 +59,7 @@ The sensor **State** replaces the binary sensor **Connectivity** and the sensor 
 
 The code works once, for 10 minutes, and only while its window is open. After five wrong codes it stops working and you need a new one.
 
-Prefer an `https://` address. With `http://` anyone who can read the traffic in your network can take over the key of the computer, and anyone who can change it can shut the computer down.
+Prefer an `https://` address. With `http://` anyone who can read the traffic in your network can take over the key of the computer and read the notifications, and anyone who can change it can shut the computer down.
 
 ### Pairing again
 
@@ -74,11 +75,14 @@ The previous key stops working as soon as the new code is used.
 
 | Entity | Description |
 |---|---|
-| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. After waking it stays on while the computer is starting. |
+| Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. |
 | Sensor **State** | What the computer is doing, see below. |
+| Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
+| Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
 | Button **Lock** | Locks the screen. Available only when someone is logged in to the desktop and the screen is unlocked. There is no unlocking. |
-| Button **Cancel shutdown** | Available only during a countdown. |
+| Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
+| Notify entity **Notifications** | Shows a notification with a title and a message. For more use the [action](#notifications). |
 
 | **State** | Value in automations | When |
 |---|---|---|
@@ -86,7 +90,8 @@ The previous key stops working as soon as the new code is used.
 | Starting | `starting` | The computer was woken and hasn't connected yet, see [Computer startup time](#computer-startup-time). |
 | On | `on` | The computer is connected and isn't locked. |
 | Locked | `locked` | The screen is locked. The switch stays on. |
-| Shutting down | `shutting_down` | A countdown is running, also when the screen is locked. |
+| Shutting down | `shutting_down` | A countdown to a shutdown is running, also when the screen is locked. |
+| Restarting | `restarting` | A countdown to a restart is running, or the computer is restarting and hasn't connected again yet. |
 | Asleep | `asleep` | The computer went to sleep. Shown until it connects or is starting, or until Home Assistant restarts. |
 
 The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
@@ -97,9 +102,86 @@ After Home Assistant has sent a Wake-on-LAN packet, the switch stays on and **St
 
 To change the time, choose **Configure** at the integration entry and set **Computer startup time**, from 0 to 600 seconds. With 0 both always show the actual state.
 
+When the computer restarts, **State** shows **Restarting** for this time and 90 seconds more, because the system may need a while to stop. With 0 a restarting computer is shown as off until it connects.
+
+## Notifications
+
+Every computer has an action `notify.ha_computer_link_<computer>`. It takes the same data as `notify.mobile_app_<device>` of the [companion app](https://companion.home-assistant.io/docs/notifications/notifications-basic), so one script can send the same notification to your phone and the computer. It needs version 0.5.0 of the program on the computer.
+
+```yaml
+sequence:
+  - variables:
+      notification:
+        title: Washing machine
+        message: The laundry is done.
+        data:
+          tag: laundry
+          url: /lovelace/laundry # Opened by a click on the computer and on iOS.
+          clickAction: /lovelace/laundry # The same on Android.
+  - action: notify.mobile_app_my_phone
+    data: "{{ notification }}"
+  - action: notify.ha_computer_link_my_pc
+    data: "{{ notification }}"
+```
+
+**The name follows the name of the integration entry**, not that of the device: for an entry called `My PC` it is `notify.ha_computer_link_my_pc`. After renaming the entry, change it in your automations and scripts too. If several entries have the same name, the oldest one keeps it and the next ones get `_2`, `_3` and so on. The action is there also when the computer is off, but not when its entry is disabled.
+
+**When the computer is off**, asleep or not connected, or nobody is using its desktop, the notification isn't shown and nothing is kept for later. The action doesn't fail and doesn't wait for the computer, so the script goes on to the next device. The reason is in the log of Home Assistant, without the text of the notification.
+
+### Buttons
+
+A click on a button fires the event `mobile_app_notification_action`, the same one as from a phone. So a script can wait for an answer without knowing where it comes from:
+
+```yaml
+sequence:
+  - variables:
+      open: "{{ 'OPEN_' ~ context.id }}"
+      notification:
+        title: Front door
+        message: Someone is at the door.
+        data:
+          tag: door
+          actions:
+            - action: "{{ open }}"
+              title: Open
+            - action: URI
+              title: Camera
+              uri: /lovelace/door
+  - action: notify.mobile_app_my_phone
+    data: "{{ notification }}"
+  - action: notify.ha_computer_link_my_pc
+    data: "{{ notification }}"
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ open }}"
+    timeout: "00:02:00"
+    continue_on_timeout: false
+  - action: lock.unlock
+    target:
+      entity_id: lock.front_door
+```
+
+`context.id` makes the name of the button different in each run, so that an answer to an older notification doesn't count. To remove the notification from the other device after an answer, send `message: clear_notification` with the same `tag`.
+
+Each notification can be answered once. Buttons of the last 100 notifications of a computer work until Home Assistant or the service on the computer restarts.
+
+### Supported fields
+
+| Field | On the computer |
+|---|---|
+| `title`, `message` | Plain text, up to 200 and 2000 characters. Longer ones are cut. |
+| `data.tag` | Replaces the notification with the same tag. Up to 200 characters. |
+| `data.clickAction`, `data.url` | Opened by a click on the notification: a path in Home Assistant, e.g. `/lovelace/door`, or an address with `http://` or `https://`. The first one that is valid counts. |
+| `data.actions` | The first three buttons that can be shown, with `action`, `title` up to 100 characters and `uri` as above. A button that asks for text (`REPLY` or `behavior: textInput`), or one with `action: URI` and an address the computer can't open, is left out. |
+| `message: clear_notification` | Removes the notification with the given `data.tag`. |
+
+All other fields are ignored, and so are commands for a phone, such as `command_screen_on` or `TTS`. The event still contains the ignored fields of `data`, e.g. `action_data`.
+
 ## Limitations
 
-- A computer without a connection can't be shut down. Turning the switch off then gives an error, and nothing is kept for later: a computer that connects afterwards doesn't shut down by surprise.
+- A computer without a connection can't be shut down or restarted. Turning the switch off then gives an error, and nothing is kept for later: a computer that connects afterwards doesn't shut down by surprise.
 - When the computer doesn't confirm a command within 10 seconds, the action fails, but the computer may still have received it. Check the state a moment later.
 - When the desktop doesn't confirm that it locked the screen, the action fails too. The screen may be locked or not.
 - Waking works only after the computer has connected at least once, because that is how Home Assistant learns its MAC address.
@@ -135,7 +217,7 @@ A repair issue under **Settings** says which side to update. After updating the 
 
 ### Reporting a problem
 
-Download the diagnostics from the menu of the integration entry. They contain neither the key nor the MAC address. For more details turn on debug logging there.
+Download the diagnostics from the menu of the integration entry. They contain neither the key nor the MAC address, nor any notifications. For more details turn on debug logging there.
 
 ## Development
 
