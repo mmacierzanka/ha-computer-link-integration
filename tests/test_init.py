@@ -605,6 +605,8 @@ async def test_second_connection_without_status(
         {"os": None},
         {"os": ""},
         {"os": "x" * 101},
+        '{"type": "notification_action", "id": "x"}',
+        '{"type": "notification_action", "id": 1, "action": "x"}',
         {"locked": 1},
         {"locked": "no"},
         {"mac": ""},
@@ -761,6 +763,7 @@ async def test_no_result(
         ("internal", "internal", "the reason"),
         ("no_session", "no_session", "nobody is logged in"),
         ("lock_unconfirmed", "lock_unconfirmed", "may be locked or not"),
+        ("not_shown", "not_shown", "the reason"),
         ("added_later", "command_failed", "the reason"),
     ],
 )

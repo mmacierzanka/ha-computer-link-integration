@@ -110,6 +110,7 @@ _MESSAGES = {
         ),
     ),
     "bye": _schema({"reason": str}),
+    "notification_action": _schema({"id": str, "action": str}),
 }
 
 

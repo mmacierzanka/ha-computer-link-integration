@@ -56,6 +56,11 @@
         "name": "Uruchom ponownie"
       }
     },
+    "notify": {
+      "notifications": {
+        "name": "Powiadomienia"
+      }
+    },
     "sensor": {
       "operating_system": {
         "name": "System operacyjny"
@@ -111,6 +116,9 @@
     },
     "lock_unconfirmed": {
       "message": "Komputer nie potwierdził zablokowania ekranu. Ekran może być zablokowany albo nie: sprawdź to."
+    },
+    "not_shown": {
+      "message": "Komputer nie mógł pokazać powiadomienia: {message}"
     },
     "command_failed": {
       "message": "Komputer odrzucił polecenie: {message}"

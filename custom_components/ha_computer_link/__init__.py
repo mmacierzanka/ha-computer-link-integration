@@ -11,12 +11,15 @@ from homeassistant.loader import async_get_integration
 
 from .const import CONF_KEY_HASH, DOMAIN
 from .coordinator import AgentConfigEntry, AgentCoordinator
+from .notifications import DATA_NOTIFICATIONS
+from .services import async_register_actions
 from .views import async_register_views, outdated_issue_id
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [
     Platform.BUTTON,
+    Platform.NOTIFY,
     Platform.SENSOR,
     Platform.SWITCH,
 ]
@@ -29,8 +32,9 @@ REMOVED_ENTITIES = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the addresses that the computers connect to."""
+    """Set up the addresses that the computers connect to and the actions."""
     async_register_views(hass)
+    async_register_actions(hass)
     return True
 
 
@@ -69,5 +73,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> No
     # The connection is still there after a failed unload.
     if coordinator := getattr(entry, "runtime_data", None):
         coordinator.async_stop()
+    hass.data.get(DATA_NOTIFICATIONS, {}).pop(entry.entry_id, None)
     for flow in list(entry.async_get_active_flows(hass, {SOURCE_RECONFIGURE})):
         hass.config_entries.flow.async_abort(flow["flow_id"])

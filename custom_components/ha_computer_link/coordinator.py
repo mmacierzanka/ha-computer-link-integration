@@ -1,6 +1,7 @@
 """The connection to one computer and the state that the entities show."""
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -13,7 +14,13 @@ import wakeonlan
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
-from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    EventOrigin,
+    HassJob,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
@@ -21,6 +28,13 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
+from .notifications import (
+    DATA_NOTIFICATIONS,
+    EVENT_NOTIFICATION_ACTION,
+    MAX_REMEMBERED,
+    SentNotification,
+    create_command,
+)
 from .protocol import (
     CLOSE_PROTOCOL_ERROR,
     CLOSE_REPLACED,
@@ -42,6 +56,7 @@ COMMAND_ERRORS = {
     "internal",
     "lock_unconfirmed",
     "no_session",
+    "not_shown",
     "unknown_action",
 }
 
@@ -98,6 +113,9 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._cancel_startup: CALLBACK_TYPE | None = None
         self._cancel_restart: CALLBACK_TYPE | None = None
+        self._notifications = hass.data.setdefault(DATA_NOTIFICATIONS, {}).setdefault(
+            entry.entry_id, {}
+        )
         self._async_disconnect_later(SETUP_GRACE)
 
     @override
@@ -185,6 +203,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
                     self._async_unpair()
+            case "notification_action":
+                self._async_handle_answer(message["id"], message["action"])
 
     @callback
     def _async_handle_status(self, status: dict[str, Any]) -> None:
@@ -343,7 +363,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         """Return whether a command can be sent now."""
         return self._connection is not None and self._connection.ready
 
-    async def async_command(self, action: str) -> None:
+    async def async_command(self, action: str, **fields: Any) -> None:
         """Send a command and wait until the computer confirms it."""
         connection = self._connection
         if connection is None or not connection.ready:
@@ -354,7 +374,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         try:
             async with asyncio.timeout(RESULT_TIMEOUT):
                 await connection.websocket.send_str(
-                    json_dumps({"type": "command", "id": command_id, "action": action})
+                    json_dumps(
+                        {
+                            "type": "command",
+                            "id": command_id,
+                            "action": action,
+                            **fields,
+                        }
+                    )
                 )
                 result = await command
         except (TimeoutError, ConnectionError) as err:
@@ -371,6 +398,54 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 translation_key=code if code in COMMAND_ERRORS else "command_failed",
                 translation_placeholders={"message": " ".join(text.split())[:200]},
             )
+
+    @callback
+    def async_notify(
+        self, message: str, title: str | None, data: Mapping[Any, Any] | None = None
+    ) -> None:
+        """Send a notification in the background. Never raises, whatever is in data."""
+        if (created := create_command(message, title, data or {})) is None:
+            return
+        command, sent = created
+        # The task starts at once, which keeps the order of the calls.
+        self.hass.async_create_background_task(
+            self._async_send_notification(command, sent), f"{DOMAIN} notify {self.name}"
+        )
+
+    async def _async_send_notification(
+        self, command: dict[str, Any], sent: SentNotification | None
+    ) -> None:
+        """Send a notification and log why it wasn't shown."""
+        notification_id = command["notification"]["id"] if sent else None
+        if sent and self.is_ready:
+            self._notifications[notification_id] = sent
+            if len(self._notifications) > MAX_REMEMBERED:
+                del self._notifications[next(iter(self._notifications))]
+        try:
+            await self.async_command(**command)
+        except HomeAssistantError as err:
+            if not isinstance(err, NoAnswerError):
+                self._notifications.pop(notification_id, None)
+            _LOGGER.warning(
+                "Notification for %s failed: %s", self.config_entry.title, err
+            )
+
+    @callback
+    def _async_handle_answer(self, notification_id: str, action: str) -> None:
+        """Fire the event of the companion app for a button that was sent."""
+        sent = self._notifications.get(notification_id)
+        if sent is None or action not in sent.actions:
+            _LOGGER.warning(
+                "Ignored an answer from %s to an unknown notification",
+                self.config_entry.title,
+            )
+            return
+        del self._notifications[notification_id]
+        self.hass.bus.async_fire(
+            EVENT_NOTIFICATION_ACTION,
+            {**sent.event_data, "action": action},
+            EventOrigin.remote,
+        )
 
     async def async_wake(self) -> None:
         """Send a magic packet to the computer."""
