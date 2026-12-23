@@ -105,6 +105,45 @@ Home Assistant can't unlock the screen unless you allow it in the HA Computer Li
 
 The lock is available when the computer is connected and someone is logged in to its desktop. When you no longer allow unlocking, it becomes unavailable but isn't removed, so that your dashboards stay as they are. The button **Lock** works in either case.
 
+### Dashboard example
+
+A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown also a button that cancels it. Change the entity IDs to yours, and leave the second card out if you don't allow unlocking.
+
+```yaml
+type: grid
+cards:
+  - type: tile
+    entity: switch.my_pc
+    state_content:
+      - computer_state
+      - operating_system
+      - last_updated
+    features_position: inline
+    features:
+      - type: toggle
+    grid_options:
+      columns: full
+  - type: tile
+    entity: lock.my_pc_screen
+    features:
+      - type: lock-commands
+    grid_options:
+      columns: full
+  - type: tile
+    entity: button.my_pc_cancel_countdown
+    hide_state: true
+    features:
+      - type: button
+    grid_options:
+      columns: full
+    visibility:
+      - condition: state
+        entity: sensor.my_pc_state
+        state:
+          - shutting_down
+          - restarting
+```
+
 ### Computer startup time
 
 After Home Assistant has sent a Wake-on-LAN packet, the switch stays on and **State** shows **Starting** for 60 seconds by default, although the computer isn't connected yet. As soon as the computer connects, both show its actual state. If it doesn't connect in that time, both go back to off.
