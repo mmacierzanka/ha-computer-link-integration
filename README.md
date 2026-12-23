@@ -101,13 +101,13 @@ The computer reports every change at once. When it shuts down or goes to sleep, 
 
 Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. The lock **Screen** then appears by itself.
 
-**Whoever controls Home Assistant then gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. Allow it only if you trust all of them as much as someone who knows your password.
+**Whoever controls Home Assistant then gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
 
 The lock is available when the computer is connected and someone is logged in to its desktop. When you no longer allow unlocking, it becomes unavailable but isn't removed, so that your dashboards stay as they are. The button **Lock** works in either case.
 
 ### Dashboard example
 
-A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown also a button that cancels it. Change the entity IDs to yours, and leave the second card out if you don't allow unlocking.
+A section with the switch, the state of the computer, its operating system and the time of the last change on one [tile card](https://www.home-assistant.io/dashboards/tile/). Below it is the lock, and during a countdown or a restart also the button that cancels the countdown. Change the entity IDs to yours, and leave the second card out if you don't allow unlocking.
 
 ```yaml
 type: grid
