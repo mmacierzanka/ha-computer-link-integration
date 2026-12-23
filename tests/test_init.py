@@ -287,9 +287,13 @@ async def test_operating_system(
     assert states() == ["unknown", "unavailable"]
 
 
-@pytest.mark.parametrize("language", ["en", "pl"])
-async def test_attribute_translations(hass: HomeAssistant, language: str) -> None:
-    """The attributes of the switch are called the same as the sensors."""
+@pytest.mark.parametrize(
+    ("language", "name"), [("en", "Computer state"), ("pl", "Stan komputera")]
+)
+async def test_attribute_translations(
+    hass: HomeAssistant, language: str, name: str
+) -> None:
+    """The attributes match the sensors. One name differs from the built-in state."""
     texts = await async_get_translations(hass, language, "entity", [DOMAIN])
     prefix = f"component.{DOMAIN}.entity"
     for sensor, attribute in (
@@ -304,6 +308,8 @@ async def test_attribute_translations(hass: HomeAssistant, language: str) -> Non
             if key.startswith(old)
         }
         assert expected
+        if attribute == "computer_state":
+            expected["name"] = name
         assert expected == {
             key.removeprefix(new): text
             for key, text in texts.items()

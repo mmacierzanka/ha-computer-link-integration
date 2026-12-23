@@ -84,7 +84,7 @@
       "computer": {
         "state_attributes": {
           "computer_state": {
-            "name": "State",
+            "name": "Computer state",
             "state": {
               "asleep": "Asleep",
               "locked": "Locked",

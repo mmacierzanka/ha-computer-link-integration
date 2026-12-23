@@ -84,7 +84,7 @@
       "computer": {
         "state_attributes": {
           "computer_state": {
-            "name": "Stan",
+            "name": "Stan komputera",
             "state": {
               "asleep": "Uśpiony",
               "locked": "Zablokowany",
