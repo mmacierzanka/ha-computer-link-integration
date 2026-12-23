@@ -557,14 +557,15 @@ async def test_short_interruption(
     close: str,
 ) -> None:
     """The entities keep the last state for 10 seconds, but nothing can be sent."""
-    websocket = await agent.connect(at=AT)
+    websocket = await agent.connect(at=AT, locked=True)
     if close == "close":
         await websocket.close(code=1001)
     else:
         websocket._response.connection.transport.abort()
     await agent.settle()
     assert _states(hass) == COUNTDOWN
-    for action in ("off", "cancel"):
+    assert hass.states.get(SCREEN).state == "locked"
+    for action in ("off", "cancel", "lock", "unlock"):
         assert await _fails(_act(hass, action)) == "not_connected"
     magic_packet.assert_not_called()
     await _act(hass, "power")
