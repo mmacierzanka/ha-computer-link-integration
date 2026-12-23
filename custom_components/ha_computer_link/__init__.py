@@ -25,9 +25,10 @@ PLATFORMS = [
     Platform.SWITCH,
 ]
 
-# Entities of versions before 0.4.0, replaced by the state sensor.
+# Entities of earlier versions, replaced by the state sensor and the lock.
 REMOVED_ENTITIES = [
     (Platform.BINARY_SENSOR, "online"),
+    (Platform.BUTTON, "lock"),
     (Platform.SENSOR, "scheduled_shutdown"),
 ]
 

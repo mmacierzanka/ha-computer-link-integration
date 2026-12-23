@@ -4,9 +4,6 @@
       "cancel_shutdown": {
         "default": "mdi:power-off"
       },
-      "lock": {
-        "default": "mdi:monitor-lock"
-      },
       "power": {
         "default": "mdi:power"
       },

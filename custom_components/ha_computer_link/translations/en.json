@@ -46,9 +46,6 @@
       "cancel_shutdown": {
         "name": "Cancel countdown"
       },
-      "lock": {
-        "name": "Lock"
-      },
       "power": {
         "name": "Power button"
       },

@@ -1,4 +1,4 @@
-"""Buttons that restart, lock, cancel a countdown and act as a power button."""
+"""Buttons that restart, cancel a countdown and act as a power button."""
 
 import asyncio
 import logging
@@ -26,7 +26,6 @@ async def async_setup_entry(
     async_add_entities(
         [
             CancelShutdownButton(entry.runtime_data, "cancel_shutdown"),
-            LockButton(entry.runtime_data, "lock"),
             PowerButton(entry.runtime_data, "power"),
             RestartButton(entry.runtime_data, "restart"),
         ]
@@ -46,21 +45,6 @@ class CancelShutdownButton(AgentEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Cancel the countdown."""
         await self.coordinator.async_command("cancel_shutdown")
-
-
-class LockButton(AgentEntity, ButtonEntity):
-    """Locks the screen."""
-
-    @property
-    @override
-    def available(self) -> bool:
-        """Return whether there is an unlocked screen."""
-        return super().available and self.coordinator.data.locked is False
-
-    @override
-    async def async_press(self) -> None:
-        """Lock the screen."""
-        await self.coordinator.async_command("lock")
 
 
 class PowerButton(AgentEntity, ButtonEntity):

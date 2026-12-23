@@ -32,7 +32,6 @@ from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
 SWITCH = "switch.my_pc"
 CANCEL = "button.my_pc_cancel_countdown"
 STATE = "sensor.my_pc_state"
-LOCK = "button.my_pc_lock"
 SCREEN = "lock.my_pc_screen"
 POWER = "button.my_pc_power_button"
 RESTART = "button.my_pc_restart"
@@ -64,9 +63,8 @@ def _act(hass: HomeAssistant, action: str) -> asyncio.Task[None]:
         "on": ("switch", "turn_on", SWITCH),
         "off": ("switch", "turn_off", SWITCH),
         "cancel": ("button", "press", CANCEL),
-        "lock": ("button", "press", LOCK),
-        "lock_screen": ("lock", "lock", SCREEN),
-        "unlock_screen": ("lock", "unlock", SCREEN),
+        "lock": ("lock", "lock", SCREEN),
+        "unlock": ("lock", "unlock", SCREEN),
         "power": ("button", "press", POWER),
         "restart": ("button", "press", RESTART),
     }[action]
@@ -194,82 +192,65 @@ async def test_countdown(
 async def test_lock(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
-    """The button is there only for an unlocked screen, the switch stays on."""
-    assert hass.states.get(LOCK).state == "unavailable"
+    """The lock follows the screen, whether or not unlocking is allowed."""
+
+    def screen() -> str:
+        return hass.states.get(SCREEN).state
+
+    assert screen() == "unavailable"
     await agent.connect()
-    assert hass.states.get(LOCK).state == "unavailable"
-    await agent.status(locked=None)
+    assert screen() == "unavailable"
+    await agent.status(locked=None, can_unlock=True)
     assert _states(hass) == ON
-    assert hass.states.get(LOCK).state == "unavailable"
-    await agent.status(locked=False)
+    assert screen() == "unavailable"
+
+    await agent.status(locked=False)  # An older agent.
     assert _states(hass) == ON
-    assert hass.states.get(LOCK).state == "unknown"
-
-    call = _act(hass, "lock")
-    command = await agent.command()
-    assert command["action"] == "lock"
-    await agent.status(locked=True)
-    await agent.answer(command)
-    await call
-    assert _states(hass) == ("on", "locked", "unavailable")
-    assert hass.states.get(LOCK).state == "unavailable"
-    await agent.status(AT, locked=True)
-    assert _states(hass) == COUNTDOWN
-
-    await agent.status(locked=False)
-    await agent.bye("shutdown")
-    assert _states(hass) == OFF
-    assert hass.states.get(LOCK).state == "unavailable"
-
-
-async def test_screen_lock(
-    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
-) -> None:
-    """The lock comes when unlocking is allowed for the first time, and stays."""
-
-    def screen() -> str | None:
-        return state.state if (state := hass.states.get(SCREEN)) else None
-
-    await agent.connect(locked=False)  # An older agent.
-    await agent.status(locked=False, can_unlock=False)
-    await hass.async_block_till_done()
-    assert screen() is None
-    assert SCREEN not in er.async_get(hass).entities
-
-    await agent.status(locked=False, can_unlock=True)
-    await hass.async_block_till_done()
     assert screen() == "unlocked"
     attributes = hass.states.get(SCREEN).attributes
     assert attributes["supported_features"] == 0
     assert "code_format" not in attributes
 
-    for action, sent, locked in (
-        ("lock_screen", "lock", True),
-        ("unlock_screen", "unlock", False),
+    for action, locked, can_unlock in (
+        ("lock", True, False),
+        ("unlock", False, True),
+        ("lock", True, True),
     ):
+        await agent.status(locked=not locked, can_unlock=can_unlock)
         call = _act(hass, action)
         command = await agent.command()
-        assert command["action"] == sent
-        await agent.status(locked=locked, can_unlock=True)
+        assert command["action"] == action
+        await agent.status(locked=locked, can_unlock=can_unlock)
         await agent.answer(command)
         await call
         assert screen() == ("locked" if locked else "unlocked")
 
-    for status in ({"locked": None, "can_unlock": True}, {"locked": True}):
-        await agent.status(**status)
-        assert screen() == "unavailable"
-        await agent.status(locked=True, can_unlock=True)
-        assert screen() == "locked"
+    assert _states(hass) == ("on", "locked", "unavailable")
+    await agent.status(AT, locked=True)
+    assert _states(hass) == COUNTDOWN
     await agent.bye("shutdown")
+    assert _states(hass) == OFF
     assert screen() == "unavailable"
 
-    # It is known now, so it doesn't wait for the computer.
-    await hass.config_entries.async_reload(loaded.entry_id)
-    await hass.async_block_till_done()
-    assert screen() == "unavailable"
-    assert not hass.states.get(SCREEN).attributes.get("restored")
-    await agent.connect(locked=True, can_unlock=True)
-    assert screen() == "locked"
+
+@pytest.mark.parametrize("fields", [{}, {"can_unlock": False}])
+async def test_unlock_not_allowed(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    fields: dict[str, bool],
+) -> None:
+    """Unlocking fails without a command, also with an older agent."""
+    await agent.connect(locked=True, **fields)
+    assert await _fails(_act(hass, "unlock")) == "unlock_not_allowed"
+    assert hass.states.get(SCREEN).state == "locked"
+
+    # The next command is the first one that the computer gets.
+    call = _act(hass, "lock")
+    command = await agent.command()
+    assert (command["id"], command["action"]) == (1, "lock")
+    await agent.answer(command)
+    await call
 
 
 @pytest.mark.parametrize(
@@ -281,7 +262,7 @@ async def test_refused_unlock(
     """The lock keeps the state that the computer reports."""
     await agent.connect(locked=True, can_unlock=True)
     await hass.async_block_till_done()
-    call = _act(hass, "unlock_screen")
+    call = _act(hass, "unlock")
     await agent.answer(await agent.command(), {"code": error, "message": "reason"})
     assert await _fails(call) == error
     assert hass.states.get(SCREEN).state == "locked"
@@ -515,7 +496,7 @@ async def test_asleep(
 async def test_removed_entities(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:
-    """Entities of 0.3.0 that are gone don't stay in the registry."""
+    """Entities of earlier versions that are gone don't stay in the registry."""
     registry = er.async_get(hass)
     old = [
         registry.async_get_or_create(
@@ -523,12 +504,14 @@ async def test_removed_entities(
         ).entity_id
         for domain, key in (
             ("binary_sensor", "online"),
+            ("button", "lock"),
             ("sensor", "scheduled_shutdown"),
             ("switch", "computer"),
         )
     ]
     await setup(hass, entry)
     assert [registry.async_get(entity_id) is None for entity_id in old] == [
+        True,
         True,
         True,
         False,

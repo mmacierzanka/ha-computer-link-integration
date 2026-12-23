@@ -46,9 +46,6 @@
       "cancel_shutdown": {
         "name": "Anuluj odliczanie"
       },
-      "lock": {
-        "name": "Zablokuj"
-      },
       "power": {
         "name": "Przycisk zasilania"
       },
