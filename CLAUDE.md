@@ -29,6 +29,7 @@ The program and the integration always have the same version number, raised in b
 
 - One config entry is one computer with one or several systems (dual boot). The unique ID is the `agent_id` of the first one; entity and device IDs use the entry ID, because the first system can be replaced or removed.
 - An `agent_id` is at most once in all entries. Look for it with `async_find_entry`: Home Assistant knows only the unique IDs. Read and write systems only with the functions of `systems.py`. Two things use the entry directly: a new one is created with its first system, and `CONF_KEY_HASH in entry.data` tells whether any system is still paired.
+- The buttons **Restart into …** belong to the `button_id` of a system, never to its name, `agent_id` or place in the list, so that their entity IDs stay. `coordinator.async_entry_updated` runs after every change of the entry: it shows the new names and sends `hello` again.
 - 0.5.0 must still work with the first system after a downgrade, so its fields stay where they are and there is no migration.
 - Never queue or repeat a command, and keep `PARALLEL_UPDATES = 0`: a command must not reach the computer late.
 - Don't reload the entry when its systems or the MAC address change: it aborts the open reauthentication.
