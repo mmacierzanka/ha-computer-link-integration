@@ -17,6 +17,8 @@ from custom_components.ha_computer_link.const import DOMAIN
 from custom_components.ha_computer_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.ha_computer_link.pairing import hash_key
+from custom_components.ha_computer_link.systems import async_remove_system
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -27,7 +29,17 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from .conftest import KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
+from .conftest import (
+    AGENT_ID,
+    KEY,
+    MAC,
+    PROTOCOL,
+    WINDOWS_ID,
+    WINDOWS_KEY,
+    FakeAgent,
+    pass_time,
+    setup,
+)
 
 SWITCH = "switch.my_pc"
 CANCEL = "button.my_pc_cancel_countdown"
@@ -1151,6 +1163,238 @@ async def test_paired_again_during_handshake(
     ):
         await agent.open()
     assert agent.websocket.close_code == 1001
+
+
+@pytest.fixture
+async def dual_loaded(
+    hass: HomeAssistant, agent: FakeAgent, dual_boot: MockConfigEntry
+) -> MockConfigEntry:
+    """Return a computer with two systems after its setup."""
+    await setup(hass, dual_boot)
+    return dual_boot
+
+
+async def test_other_system_connects(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry
+) -> None:
+    """The newest connection wins, as after a power cut."""
+    old = await agent.connect(at=AT, os="Debian GNU/Linux")
+    await agent.connect(WINDOWS_KEY, os="Windows")
+    message = await old.receive(timeout=1)
+    assert (message.data, message.extra) == (4000, "replaced")
+    assert _states(hass) == ON
+    assert hass.states.get(SYSTEM).state == "Windows"
+    call = _act(hass, "off")
+    command = await agent.command()
+    assert command["action"] == "shutdown"
+    await agent.answer(command)
+    await call
+
+
+@pytest.mark.parametrize("before", ["restart", "wake", "lost", "setup"])
+async def test_other_system_ends_waiting(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry, before: str
+) -> None:
+    """It doesn't matter which system comes back."""
+    if before != "setup":
+        await agent.connect(os="Debian GNU/Linux")
+    if before == "lost":
+        await agent.websocket.close(code=1001)
+        await agent.settle()
+    elif before != "setup":
+        await agent.bye("restart" if before == "restart" else "sleep")
+    if before == "wake":
+        await _act(hass, "on")
+    expected = {
+        "restart": RESTARTING,
+        "wake": STARTING,
+        "lost": ON,
+        "setup": UNKNOWN,
+    }
+    assert _states(hass) == expected[before]
+
+    await agent.connect(WINDOWS_KEY, os="Windows")
+    assert _states(hass) == ON
+    await pass_time(hass, 200)
+    assert _states(hass) == ON
+
+
+async def test_names_from_status(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry
+) -> None:
+    """Each system updates its own names, the MAC address is of the entry."""
+    mac = "aa:bb:cc:dd:ee:00"
+    await agent.connect(WINDOWS_KEY, hostname="x" * 100, os="Windows", mac=mac)
+    linux = {
+        "key_hash": hash_key(KEY),
+        "hostname": "my-pc",
+        "os": "Debian GNU/Linux",
+        "mac": mac,
+    }
+    windows = {
+        "agent_id": WINDOWS_ID,
+        "key_hash": hash_key(WINDOWS_KEY),
+        "hostname": "x" * 64,
+        "os": "Windows",
+    }
+    assert dual_loaded.data == {**linux, "more_systems": [windows]}
+
+    # An agent that doesn't send its system.
+    await agent.connect(hostname="renamed", mac=None)
+    del linux["os"]
+    linux["hostname"] = "renamed"
+    assert dual_loaded.data == {**linux, "more_systems": [windows]}
+    assert dual_loaded.unique_id == AGENT_ID
+
+
+async def test_entry_from_before_systems(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """There is no migration, the names come with the first status."""
+    assert loaded.data == {"key_hash": hash_key(KEY), "mac": MAC}
+    await agent.connect(os="Debian GNU/Linux")
+    assert loaded.data == {
+        "key_hash": hash_key(KEY),
+        "mac": MAC,
+        "hostname": "my-pc",
+        "os": "Debian GNU/Linux",
+    }
+
+
+@pytest.mark.parametrize("first", [True, False])
+async def test_unpaired_system(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry, first: bool
+) -> None:
+    """Only the last system leads to reauthentication."""
+    keys = [(AGENT_ID, KEY), (WINDOWS_ID, WINDOWS_KEY)]
+    (_, key), (left, left_key) = keys if first else keys[::-1]
+    coordinator = dual_loaded.runtime_data
+    await agent.connect(key)
+    await agent.bye("unpaired")
+    await hass.async_block_till_done()
+    assert _states(hass) == OFF
+    assert await agent.refused(key) == (401, "invalid_key")
+    assert dual_loaded.unique_id == left
+    assert dual_loaded.data["key_hash"] == hash_key(left_key)
+    assert "more_systems" not in dual_loaded.data
+    assert not hass.config_entries.flow.async_progress()
+
+    await agent.connect(left_key)
+    assert _states(hass) == ON
+    assert dual_loaded.runtime_data is coordinator
+    await agent.bye("unpaired")
+    await hass.async_block_till_done()
+    assert dual_loaded.unique_id == left
+    assert dual_loaded.data == {"hostname": "my-pc", "mac": MAC}
+    [flow] = hass.config_entries.flow.async_progress()
+    assert flow["step_id"] == "reauth_confirm"
+
+
+async def test_bye_of_a_replaced_system(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry
+) -> None:
+    """What comes on the old connection doesn't count."""
+    old = await agent.connect()
+    with patch.object(web.WebSocketResponse, "close"):  # It takes a while.
+        await agent.connect(WINDOWS_KEY)
+        await old.send_json({"type": "bye", "reason": "unpaired"})
+    await agent.settle()
+    assert dual_loaded.unique_id == AGENT_ID
+    assert len(dual_loaded.data["more_systems"]) == 1
+    assert _states(hass) == ON
+
+
+@pytest.mark.parametrize("removed", [AGENT_ID, WINDOWS_ID])
+async def test_system_removed_during_handshake(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry, removed: str
+) -> None:
+    """Only a connection with the key of the removed system isn't used."""
+    prepare = web.WebSocketResponse.prepare
+
+    async def slow_prepare(*args: Any) -> Any:
+        result = await prepare(*args)
+        async_remove_system(hass, dual_loaded, removed)
+        return result
+
+    with patch.object(web.WebSocketResponse, "prepare", slow_prepare):
+        if removed == AGENT_ID:
+            with pytest.raises(TypeError):
+                await agent.open()
+            assert agent.websocket.close_code == 1001
+        else:
+            await agent.connect()
+            assert _states(hass) == ON
+
+
+@pytest.mark.parametrize(
+    ("changes", "unique_id", "more", "expected"),
+    [
+        # The first system was unpaired.
+        ({"key_hash": None}, AGENT_ID, ["1", "2"], ["1", "2"]),
+        # A further one was paired instead of the first, or has an entry of its own.
+        ({}, "1", ["1", "2"], ["1", "2"]),
+        ({}, AGENT_ID, ["other", "2"], [AGENT_ID, "2"]),
+        # Both.
+        ({"key_hash": None}, "1", ["1", "2"], ["2"]),
+        ({"key_hash": None}, AGENT_ID, ["other", "2"], ["2"]),
+        ({"key_hash": None}, AGENT_ID, ["other"], [AGENT_ID]),
+        # Nothing to do.
+        ({}, AGENT_ID, ["1", "2"], [AGENT_ID, "1", "2"]),
+    ],
+)
+async def test_after_a_downgrade(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    changes: dict[str, None],
+    unique_id: str,
+    more: list[str],
+    expected: list[str],
+) -> None:
+    """What 0.5.0 did to an entry with several systems is put in order."""
+    MockConfigEntry(domain=DOMAIN, unique_id="other").add_to_hass(hass)
+    data = {
+        "key_hash": "first",
+        "mac": MAC,
+        "more_systems": [
+            {"agent_id": agent_id, "key_hash": f"key {agent_id}", "hostname": agent_id}
+            for agent_id in more
+        ],
+        **changes,
+    }
+    hass.config_entries.async_update_entry(
+        entry,
+        unique_id=unique_id,
+        data={key: value for key, value in data.items() if value is not None},
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    systems = entry.data.get("more_systems", [])
+    assert [entry.unique_id, *(system["agent_id"] for system in systems)] == expected
+    assert entry.data["mac"] == MAC
+    if expected[0] == unique_id:
+        assert entry.data.get("key_hash") == data["key_hash"]
+    else:
+        assert entry.data["key_hash"] == f"key {expected[0]}"
+        assert entry.data["hostname"] == expected[0]
+    flows = [
+        flow
+        for flow in hass.config_entries.flow.async_progress()
+        if flow["context"]["entry_id"] == entry.entry_id
+    ]
+    assert len(flows) == ("key_hash" not in entry.data)
+
+
+async def test_diagnostics_of_several_systems(
+    hass: HomeAssistant, agent: FakeAgent, dual_loaded: MockConfigEntry
+) -> None:
+    """The further systems are as private as the first one."""
+    diagnostics = await async_get_config_entry_diagnostics(hass, dual_loaded)
+    text = str(diagnostics)
+    assert diagnostics["config"]["more_systems"][0]["os"] == "Windows"
+    for private in (AGENT_ID, WINDOWS_ID, hash_key(KEY), hash_key(WINDOWS_KEY)):
+        assert private not in text
+    assert "my-pc" not in text
 
 
 async def test_removed_after_a_failed_unload(

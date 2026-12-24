@@ -12,7 +12,8 @@ from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_KEY_HASH, DOMAIN
+from .const import CONF_AGENT_ID, CONF_HOSTNAME, CONF_KEY_HASH, DOMAIN
+from .systems import async_find_entry, async_set_systems, get_systems
 
 DATA_PAIRINGS: HassKey[set[Pairing]] = HassKey(DOMAIN)
 
@@ -50,11 +51,21 @@ def hash_key(key: str) -> str:
 class Pairing:
     """The code of one config flow. It exists as long as the flow."""
 
-    def __init__(self, hass: HomeAssistant, flow_id: str, entry_id: str | None) -> None:
-        """Create a code, valid from now on."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        flow_id: str,
+        entry_id: str | None,
+        replace: str | None,
+    ) -> None:
+        """Create a code, valid from now on.
+
+        It lets an unknown system take the place of the one with the agent_id replace.
+        """
         self._hass = hass
         self.flow_id = flow_id
         self.entry_id = entry_id
+        self.replace = replace
         self.computer: PairedComputer | None = None
         self.wrong_codes = 0
         # None when a computer was paired, otherwise why the code is no longer valid.
@@ -111,7 +122,7 @@ def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> 
                 pairing.async_finish("too_many_attempts")
         raise InvalidCode
 
-    entry = hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, agent_id)
+    entry = async_find_entry(hass, agent_id)
     if pairing.entry_id is not None:
         if entry is not None and entry.entry_id != pairing.entry_id:
             raise AlreadyPaired
@@ -122,7 +133,7 @@ def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> 
         agent_id, hostname, hash_key(key), is_new=entry is None
     )
     if entry is not None:
-        _async_set_key(hass, entry, pairing.computer)
+        _async_set_key(hass, entry, pairing.computer, pairing.replace)
     pairing.async_finish(None)
 
     for flow_id in _obsolete_flows(hass, agent_id, entry) - {pairing.flow_id}:
@@ -132,17 +143,28 @@ def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> 
 
 @callback
 def _async_set_key(
-    hass: HomeAssistant, entry: ConfigEntry, computer: PairedComputer
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    computer: PairedComputer,
+    replace: str | None,
 ) -> None:
-    """Replace the key of an entry and close the connection that used the old one."""
-    hass.config_entries.async_update_entry(
-        entry,
-        unique_id=computer.agent_id,
-        data={**entry.data, CONF_KEY_HASH: computer.key_hash},
-    )
-    # Not only when loaded: the connection outlives a failed unload.
-    if coordinator := getattr(entry, "runtime_data", None):
-        coordinator.async_drop_connection()
+    """Give the key to a system of the entry, a new one or a replaced one."""
+    new = {
+        CONF_AGENT_ID: computer.agent_id,
+        CONF_KEY_HASH: computer.key_hash,
+        CONF_HOSTNAME: computer.hostname,
+    }
+    systems = get_systems(entry)
+    ids = [system[CONF_AGENT_ID] for system in systems]
+    if computer.agent_id in ids:
+        systems[ids.index(computer.agent_id)] |= new
+    elif all(CONF_KEY_HASH not in system for system in systems):
+        systems = [new]
+    elif replace in ids:
+        systems[ids.index(replace)] = new
+    else:
+        systems.append(new)
+    async_set_systems(hass, entry, systems)
 
 
 def _obsolete_flows(

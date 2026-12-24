@@ -4,6 +4,33 @@
       "pair": {
         "title": "Sparuj komputer"
       },
+      "reconfigure": {
+        "title": "Zmień konfigurację komputera",
+        "menu_options": {
+          "pair_again": "Sparuj ponownie lub zastąp system",
+          "add_system": "Dodaj kolejny system",
+          "remove_system": "Usuń system"
+        },
+        "menu_option_descriptions": {
+          "pair_again": "Po ponownej instalacji systemu, wymianie komputera lub zmianie adresu Home Assistanta.",
+          "add_system": "Dla komputera z kilkoma systemami operacyjnymi, z których działa jeden naraz. Najpierw uruchom ten, który chcesz dodać.",
+          "remove_system": "Komputer zostaje w Home Assistancie z pozostałymi systemami."
+        }
+      },
+      "pair_again": {
+        "title": "Sparuj ponownie lub zastąp system",
+        "description": "Jeśli kod zostanie użyty w nowym lub ponownie zainstalowanym systemie, zajmie on miejsce wybranego.",
+        "data": {
+          "system": "System"
+        }
+      },
+      "remove_system": {
+        "title": "Usuń system",
+        "description": "Wybrany system nie będzie mógł już łączyć się z Home Assistantem. Aby znów go używać, dodaj go nowym kodem.",
+        "data": {
+          "system": "System"
+        }
+      },
       "reauth_confirm": {
         "title": "Sparuj ponownie: {name}",
         "description": "Komputer {name} został rozłączony w swoich ustawieniach HA Computer Link. Home Assistant nadal może go wybudzić, ale nie może go wyłączyć ani sprawdzić, czy działa.\n\nAby znów go używać, podejdź do komputera i wybierz tutaj **Zatwierdź**, a zobaczysz kod parowania."
@@ -14,13 +41,15 @@
     },
     "error": {
       "code_expired": "Kod stracił ważność. Zatwierdź ponownie, aby dostać nowy.",
-      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zatwierdź ponownie, aby dostać nowy."
+      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zatwierdź ponownie, aby dostać nowy.",
+      "last_system": "To ostatni system tego komputera. Aby go usunąć, usuń wpis integracji."
     },
     "abort": {
       "added": "Komputer został dodany.",
       "paired_again": "Komputer {name} był już dodany. Jest teraz sparowany na nowo i zachowuje swoje ustawienia i encje.",
       "code_expired": "Kod stracił ważność. Zacznij od nowa, aby dostać nowy.",
-      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zacznij od nowa, aby dostać nowy."
+      "too_many_attempts": "Zbyt wiele razy wpisano błędny kod. Zacznij od nowa, aby dostać nowy.",
+      "system_removed": "System został usunięty."
     }
   },
   "options": {

@@ -13,6 +13,7 @@ from .const import CONF_KEY_HASH, DOMAIN
 from .coordinator import AgentConfigEntry, AgentCoordinator
 from .notifications import DATA_NOTIFICATIONS
 from .services import async_register_actions
+from .systems import async_repair_systems
 from .views import async_register_views, outdated_issue_id
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -49,6 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> boo
         ):
             registry.async_remove(entity_id)
 
+    async_repair_systems(hass, entry)
     integration = await async_get_integration(hass, DOMAIN)
     coordinator = AgentCoordinator(hass, entry, str(integration.version))
     entry.runtime_data = coordinator

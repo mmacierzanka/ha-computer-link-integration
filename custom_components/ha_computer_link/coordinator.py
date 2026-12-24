@@ -27,7 +27,15 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
+from .const import (
+    CONF_AGENT_ID,
+    CONF_HOSTNAME,
+    CONF_KEY_HASH,
+    CONF_OS,
+    CONF_STARTUP_TIME,
+    DEFAULT_STARTUP_TIME,
+    DOMAIN,
+)
 from .notifications import (
     DATA_NOTIFICATIONS,
     EVENT_NOTIFICATION_ACTION,
@@ -41,6 +49,7 @@ from .protocol import (
     ProtocolError,
     parse_message,
 )
+from .systems import async_remove_system, async_set_systems, get_systems, has_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +59,8 @@ STATUS_TIMEOUT = 10
 RESULT_TIMEOUT = 10
 # How long systemd lets a service stop by default.
 RESTART_EXTRA_TIME = 90
+# As when pairing.
+MAX_HOSTNAME = 64
 
 COMMAND_ERRORS = {
     "blocked",
@@ -88,11 +99,12 @@ class AgentState:
 
 
 class Connection:
-    """One WebSocket."""
+    """One WebSocket, opened with the key of one system."""
 
-    def __init__(self, websocket: web.WebSocketResponse) -> None:
+    def __init__(self, websocket: web.WebSocketResponse, key_hash: str) -> None:
         """Initialize a connection that waits for the first status."""
         self.websocket = websocket
+        self.key_hash = key_hash
         self.ready = False
         self.command_ids = itertools.count(1)
         # The result is None when the connection is lost.
@@ -131,11 +143,11 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
     ) -> web.WebSocketResponse:
         """Serve a connection until it ends."""
         await websocket.prepare(request)
-        if self._stopped or self.config_entry.data.get(CONF_KEY_HASH) != key_hash:
+        if self._stopped or not has_key(self.config_entry, key_hash):
             await websocket.close(code=WSCloseCode.GOING_AWAY)
             return websocket
 
-        connection = Connection(websocket)
+        connection = Connection(websocket, key_hash)
         self.async_drop_connection(CLOSE_REPLACED, b"replaced")
         self._connection = connection
         failed = False
@@ -187,7 +199,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             case "status":
                 # First, because the new state can start an automation at once.
                 connection.ready = True
-                self._async_handle_status(message)
+                self._async_handle_status(connection, message)
             case "result":
                 command = connection.commands.get(message["id"])
                 if command and not command.done():
@@ -205,13 +217,15 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                     self._async_restarting()
                 self._async_detach(connection, at_once=True)
                 if message["reason"] == "unpaired":
-                    self._async_unpair()
+                    self._async_unpair(connection)
             case "notification_action":
                 self._async_handle_answer(message["id"], message["action"])
 
     @callback
-    def _async_handle_status(self, status: dict[str, Any]) -> None:
-        """Show the new state and remember the MAC address for waking."""
+    def _async_handle_status(
+        self, connection: Connection, status: dict[str, Any]
+    ) -> None:
+        """Show the new state and remember the names and the MAC address."""
         self._async_cancel_timer()
         self._async_cancel_startup()
         self._async_cancel_restart()
@@ -228,22 +242,36 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             )
         )
         entry = self.config_entry
+        systems = get_systems(entry)
+        for system in systems:
+            if system.get(CONF_KEY_HASH) == connection.key_hash:
+                system[CONF_HOSTNAME] = status["hostname"][:MAX_HOSTNAME]
+                system.pop(CONF_OS, None)
+                if "os" in status:
+                    system[CONF_OS] = status["os"]
+        async_set_systems(self.hass, entry, systems)
         if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_MAC: status["mac"]}
             )
 
     @callback
-    def _async_unpair(self) -> None:
-        """Delete the key and ask for a new pairing."""
+    def _async_unpair(self, connection: Connection) -> None:
+        """Remove the system, and ask for a new pairing if it was the only one."""
         entry = self.config_entry
-        self.hass.config_entries.async_update_entry(
-            entry,
-            data={
-                key: value for key, value in entry.data.items() if key != CONF_KEY_HASH
-            },
-        )
-        entry.async_start_reauth(self.hass)
+        for system in get_systems(entry):
+            if system.get(CONF_KEY_HASH) == connection.key_hash:
+                async_remove_system(self.hass, entry, system[CONF_AGENT_ID])
+        if CONF_KEY_HASH not in entry.data:
+            entry.async_start_reauth(self.hass)
+
+    @callback
+    def async_check_key(self) -> None:
+        """Close the connection if its key isn't valid any more."""
+        if self._connection and not has_key(
+            self.config_entry, self._connection.key_hash
+        ):
+            self.async_drop_connection()
 
     @callback
     def async_drop_connection(

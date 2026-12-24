@@ -7,7 +7,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_KEY_HASH
+from .const import CONF_AGENT_ID, CONF_HOSTNAME, CONF_KEY_HASH
 from .coordinator import AgentConfigEntry
 
 
@@ -22,5 +22,11 @@ async def async_get_config_entry_diagnostics(
             "has_connection": entry.runtime_data.is_ready,
             "state": asdict(entry.runtime_data.data),
         },
-        {CONF_BROADCAST_ADDRESS, CONF_KEY_HASH, CONF_MAC},
+        {
+            CONF_AGENT_ID,
+            CONF_BROADCAST_ADDRESS,
+            CONF_HOSTNAME,
+            CONF_KEY_HASH,
+            CONF_MAC,
+        },
     )

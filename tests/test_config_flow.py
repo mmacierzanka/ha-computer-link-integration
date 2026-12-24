@@ -21,18 +21,31 @@ from custom_components.ha_computer_link.pairing import hash_key
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_USER,
+    ConfigEntryDisabler,
     ConfigEntryState,
     ConfigFlowResult,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from .conftest import AGENT_ID, KEY, MAC, PROTOCOL, FakeAgent, pass_time, setup
+from .conftest import (
+    AGENT_ID,
+    KEY,
+    MAC,
+    PROTOCOL,
+    WINDOWS_ID,
+    WINDOWS_KEY,
+    FakeAgent,
+    pass_time,
+    setup,
+)
 
 OTHER_ID = "0" * 64
+NEW_ID = "2" * 64
 
 
 async def _add(hass: HomeAssistant) -> tuple[str, str]:
@@ -47,6 +60,21 @@ async def _add(hass: HomeAssistant) -> tuple[str, str]:
 def _shown_code(result: ConfigFlowResult) -> tuple[str, str]:
     assert result["type"] is FlowResultType.SHOW_PROGRESS
     return result["flow_id"], result["description_placeholders"]["code"]
+
+
+async def _menu(
+    hass: HomeAssistant, entry: MockConfigEntry, step: str
+) -> ConfigFlowResult:
+    """Open Reconfigure and choose from its menu."""
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.MENU
+    return await _configure(hass, result, next_step_id=step)
+
+
+async def _configure(
+    hass: HomeAssistant, result: ConfigFlowResult, **user_input: str
+) -> ConfigFlowResult:
+    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
 
 
 async def _browser(hass: HomeAssistant, flow_id: str) -> ConfigFlowResult:
@@ -94,7 +122,7 @@ async def test_add(hass: HomeAssistant, agent: FakeAgent) -> None:
     result = await _browser(hass, flow_id)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "my-pc"
-    assert result["data"] == {"key_hash": hash_key(key)}
+    assert result["data"] == {"key_hash": hash_key(key), "hostname": "my-pc"}
     assert result["result"].unique_id == AGENT_ID
     assert key not in str(result["result"].as_dict())
 
@@ -188,7 +216,7 @@ async def test_browser_disconnects_while_adding(
         await pass_time(hass, 11)
     assert hass.config_entries.async_entries(DOMAIN) == [entry]
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.data == {"key_hash": hash_key(key)}
+    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc"}
     assert not hass.config_entries.flow.async_progress()
 
 
@@ -426,7 +454,11 @@ async def test_add_known_computer(
     key = await agent.pair(code, hostname="renamed")
     assert (await websocket.receive(timeout=1)).data == 1001
     assert await agent.refused(KEY) == (401, "invalid_key")
-    assert entry.data == {"key_hash": hash_key(key), "mac": MAC}
+    assert entry.data == {
+        "key_hash": hash_key(key),
+        "hostname": "renamed",
+        "mac": MAC,
+    }
     assert entry.title == "my-pc"
     await agent.connect(key)
 
@@ -451,7 +483,7 @@ async def test_two_codes_for_one_computer(
         await _browser(hass, first)
     await _browser(hass, second)
     [entry] = hass.config_entries.async_entries(DOMAIN)
-    assert entry.data == {"key_hash": hash_key(key)}
+    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc"}
 
 
 @pytest.mark.parametrize("agent_id", [AGENT_ID, "1" * 64])
@@ -466,14 +498,14 @@ async def test_reconfigure(
     """The same or a replaced computer gets a new key at once."""
     await setup(hass, entry)
     websocket = await agent.connect()
-    flow_id, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    flow_id, code = _shown_code(await _menu(hass, entry, "pair_again"))
     # The old key works until the code is used.
     await agent.status()
 
     key = await agent.pair(code, agent_id=agent_id)
     assert (await websocket.receive(timeout=1)).data == 1001
     assert entry.unique_id == agent_id
-    assert entry.data == {"key_hash": hash_key(key), "mac": MAC}
+    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
     await agent.connect(key)
 
     if browser:
@@ -492,7 +524,7 @@ async def test_reconfigure_after_a_failed_unload(
     """The connection that is still open can't delete the new key."""
     await setup(hass, entry)
     websocket = await agent.connect()
-    _, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    _, code = _shown_code(await _menu(hass, entry, "pair_again"))
     entry.mock_state(hass, ConfigEntryState.FAILED_UNLOAD)
 
     key = await agent.pair(code)
@@ -508,7 +540,7 @@ async def test_reconfigure_another_computer(
     other: MockConfigEntry,
 ) -> None:
     """A computer with its own entry can't take over another one."""
-    _, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    _, code = _shown_code(await _menu(hass, entry, "pair_again"))
     for _ in range(5):
         assert await _error(agent, code=code.replace("-", ""), agent_id=OTHER_ID) == (
             409,
@@ -525,7 +557,7 @@ async def test_reconfigure_expired(
 ) -> None:
     """The flow ends by itself and the computer stays paired."""
     await setup(hass, entry)
-    await entry.start_reconfigure_flow(hass)
+    await _menu(hass, entry, "pair_again")
     await pass_time(hass, 601)
     await pass_time(hass, 11)
     assert not hass.config_entries.flow.async_progress()
@@ -537,7 +569,7 @@ async def test_reconfigure_removed_entry(
 ) -> None:
     """Removing the entry ends its Reconfigure."""
     await setup(hass, entry)
-    _, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    _, code = _shown_code(await _menu(hass, entry, "pair_again"))
     await hass.config_entries.async_remove(entry.entry_id)
     assert not hass.config_entries.flow.async_progress()
     assert await _error(agent, code=code.replace("-", "")) == (403, "invalid_code")
@@ -588,7 +620,7 @@ async def test_reauth(
     key = await agent.pair(code)
     result = await _browser(hass, flow_id)
     assert result["reason"] == "reauth_successful"
-    assert entry.data == {"key_hash": hash_key(key), "mac": MAC}
+    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
     assert not ir.async_get(hass).issues
     await agent.connect(key)
 
@@ -639,7 +671,7 @@ async def test_unpaired_during_reconfigure(
     """The request for pairing comes when the open Reconfigure ends."""
     await setup(hass, entry)
     await agent.connect()
-    flow_id, _ = _shown_code(await entry.start_reconfigure_flow(hass))
+    flow_id, _ = _shown_code(await _menu(hass, entry, "pair_again"))
     await agent.bye("unpaired")
     await hass.async_block_till_done()
     assert _sources(hass) == ["reconfigure"]
@@ -647,6 +679,327 @@ async def test_unpaired_during_reconfigure(
     hass.config_entries.flow.async_abort(flow_id)
     await hass.async_block_till_done()
     assert _sources(hass) == [SOURCE_REAUTH]
+
+
+def _agent_ids(entry: MockConfigEntry) -> list[str]:
+    """Return the systems of an entry in their order."""
+    return [
+        entry.unique_id,
+        *(system["agent_id"] for system in entry.data.get("more_systems", [])),
+    ]
+
+
+def _choices(result: ConfigFlowResult) -> dict[str, str]:
+    """Return the systems that the form offers."""
+    assert result["type"] is FlowResultType.FORM
+    [selector] = result["data_schema"].schema.values()
+    return {option["value"]: option["label"] for option in selector.config["options"]}
+
+
+async def test_menu(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """A system can be removed only when there are several."""
+    await setup(hass, entry)
+    # Nothing is written before the computer or the user does something.
+    assert entry.data == {"key_hash": hash_key(KEY), "mac": MAC}
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["pair_again", "add_system"]
+    _, code = _shown_code(await _configure(hass, result, next_step_id="add_system"))
+    await agent.pair(code, agent_id=WINDOWS_ID)
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["menu_options"] == ["pair_again", "add_system", "remove_system"]
+
+
+@pytest.mark.parametrize(
+    ("step", "chosen", "agent_id", "expected"),
+    [
+        ("pair_again", AGENT_ID, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
+        ("pair_again", WINDOWS_ID, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
+        ("pair_again", AGENT_ID, NEW_ID, [NEW_ID, WINDOWS_ID]),
+        ("pair_again", WINDOWS_ID, NEW_ID, [AGENT_ID, NEW_ID]),
+        ("pair_again", AGENT_ID, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
+        ("pair_again", WINDOWS_ID, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
+        ("add_system", None, NEW_ID, [AGENT_ID, WINDOWS_ID, NEW_ID]),
+        ("add_system", None, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
+        ("add_system", None, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
+        (None, None, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
+        (None, None, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
+    ],
+)
+@pytest.mark.parametrize("connected", [KEY, WINDOWS_KEY])
+async def test_pairing_table(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    dual_boot: MockConfigEntry,
+    step: str | None,
+    chosen: str | None,
+    agent_id: str,
+    expected: list[str],
+    connected: str,
+) -> None:
+    """One system gets the key, the others keep theirs and their connection."""
+    await setup(hass, dual_boot)
+    registry = er.async_get(hass)
+    entities = er.async_entries_for_config_entry(registry, dual_boot.entry_id)
+    coordinator = dual_boot.runtime_data
+    websocket = await agent.connect(connected)
+
+    if step is None:
+        flow_id, code = await _add(hass)
+    else:
+        result = await _menu(hass, dual_boot, step)
+        if chosen:
+            assert list(_choices(result)) == [AGENT_ID, WINDOWS_ID]
+            result = await _configure(hass, result, system=chosen)
+        flow_id, code = _shown_code(result)
+    key = await agent.pair(code, agent_id=agent_id, hostname="paired")
+
+    assert _agent_ids(dual_boot) == expected
+    valid = {key}
+    for old_id, old_key in ((AGENT_ID, KEY), (WINDOWS_ID, WINDOWS_KEY)):
+        if old_id in expected and old_id != agent_id:
+            valid.add(old_key)
+    for each in (key, KEY, WINDOWS_KEY):
+        assert await agent.refused(each) == (
+            (400, "websocket_blocked") if each in valid else (401, "invalid_key")
+        )
+    if connected in valid:
+        await agent.status()
+        assert not websocket.closed
+        assert coordinator.is_ready
+    else:
+        assert (await websocket.receive(timeout=1)).data == 1001
+    await agent.connect(key)
+    assert coordinator.is_ready
+
+    result = await _browser(hass, flow_id)
+    if step is None:
+        assert result["reason"] == "paired_again"
+        assert result["description_placeholders"] == {"name": "my-pc"}
+    else:
+        assert result["reason"] == "reconfigure_successful"
+    assert hass.config_entries.async_entries(DOMAIN) == [dual_boot]
+    assert dual_boot.runtime_data is coordinator
+    assert dual_boot.title == "my-pc"
+    assert dual_boot.data["mac"] == MAC
+    assert er.async_entries_for_config_entry(registry, dual_boot.entry_id) == entities
+
+
+@pytest.mark.parametrize("step", ["pair_again", "add_system", "reauth"])
+@pytest.mark.parametrize("agent_id", [AGENT_ID, WINDOWS_ID])
+@pytest.mark.parametrize("disabled", [False, True])
+async def test_system_of_another_entry(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    dual_boot: MockConfigEntry,
+    other: MockConfigEntry,
+    step: str,
+    agent_id: str,
+    disabled: bool,
+) -> None:
+    """No system can be in two entries, also when one of them is disabled."""
+    if step == "reauth":
+        hass.config_entries.async_update_entry(other, data={})
+    await setup(hass, other)
+    if disabled:
+        await hass.config_entries.async_set_disabled_by(
+            dual_boot.entry_id, ConfigEntryDisabler.USER
+        )
+    if step == "reauth":
+        [flow] = hass.config_entries.flow.async_progress()
+        result = await _configure(hass, flow)
+    else:
+        result = await _menu(hass, other, step)
+    _, code = _shown_code(result)
+    before = (dict(dual_boot.data), dict(other.data))
+    assert await _error(agent, code=code.replace("-", ""), agent_id=agent_id) == (
+        409,
+        "already_paired",
+    )
+    assert (dual_boot.data, other.data) == before
+    await agent.pair(code, agent_id=NEW_ID)
+    assert _agent_ids(other) == (
+        [OTHER_ID, NEW_ID] if step == "add_system" else [NEW_ID]
+    )
+
+
+async def test_chosen_system_removed_meanwhile(
+    hass: HomeAssistant, agent: FakeAgent, dual_boot: MockConfigEntry
+) -> None:
+    """The code adds a system instead of replacing the one that is left."""
+    await setup(hass, dual_boot)
+    result = await _menu(hass, dual_boot, "pair_again")
+    _, code = _shown_code(await _configure(hass, result, system=AGENT_ID))
+    await agent.connect()
+    await agent.bye("unpaired")
+    assert _agent_ids(dual_boot) == [WINDOWS_ID]
+    await agent.pair(code, agent_id=NEW_ID)
+    assert _agent_ids(dual_boot) == [WINDOWS_ID, NEW_ID]
+
+
+@pytest.mark.parametrize("step", ["pair_again", "add_system"])
+@pytest.mark.parametrize("agent_id", [AGENT_ID, NEW_ID])
+async def test_no_key_left_meanwhile(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    entry: MockConfigEntry,
+    step: str,
+    agent_id: str,
+) -> None:
+    """The code works like the one from reauthentication."""
+    await setup(hass, entry)
+    flow_id, code = _shown_code(await _menu(hass, entry, step))
+    await agent.connect()
+    await agent.bye("unpaired")
+    key = await agent.pair(code, agent_id=agent_id)
+    assert entry.unique_id == agent_id
+    assert entry.data == {
+        "key_hash": hash_key(key),
+        "hostname": "my-pc",
+        "mac": MAC,
+    }
+    await _browser(hass, flow_id)
+    assert not hass.config_entries.flow.async_progress()
+
+
+async def test_no_menu_without_a_key(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """The code replaces the system, also if it was paired again meanwhile."""
+    hass.config_entries.async_update_entry(entry, data={"mac": MAC})
+    await setup(hass, entry)
+    _, code = _shown_code(await entry.start_reconfigure_flow(hass))
+    _, other_code = await _add(hass)
+    await agent.pair(other_code)
+    await agent.pair(code, agent_id=NEW_ID)
+    assert _agent_ids(entry) == [NEW_ID]
+
+
+async def test_added_to_an_entry_before_the_last_step(
+    hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
+) -> None:
+    """A system that waits for its own entry doesn't get it any more."""
+    await setup(hass, entry)
+    flow_id, code = await _add(hass)
+    old_key = await agent.pair(code, agent_id=NEW_ID)
+    assert await agent.refused(old_key) == (503, "not_ready")
+    _, code = _shown_code(await _menu(hass, entry, "add_system"))
+    await agent.pair(code, agent_id=NEW_ID)
+
+    assert await agent.refused(old_key) == (401, "invalid_key")
+    with pytest.raises(UnknownFlow):
+        await _browser(hass, flow_id)
+    await pass_time(hass, 11)
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert _agent_ids(entry) == [AGENT_ID, NEW_ID]
+
+
+async def test_system_names(hass: HomeAssistant, dual_boot: MockConfigEntry) -> None:
+    """What isn't known is left out, and equal names get a number."""
+    systems = [
+        {},
+        {"hostname": "laptop"},
+        {"hostname": "my-pc", "os": "Windows"},
+        {"hostname": "my-pc", "os": "Windows"},
+        {"hostname": "my-pc", "os": "Windows"},
+    ]
+    more = [
+        {"agent_id": str(number), "key_hash": str(number), **system}
+        for number, system in enumerate(systems)
+    ]
+    data = {"key_hash": hash_key(KEY), "more_systems": more}
+    hass.config_entries.async_update_entry(dual_boot, title="Desk", data=data)
+    await setup(hass, dual_boot)
+    assert list(_choices(await _menu(hass, dual_boot, "remove_system")).values()) == [
+        "Desk",
+        "Desk 2",
+        "laptop",
+        "my-pc (Windows)",
+        "my-pc (Windows) 2",
+        "my-pc (Windows) 3",
+    ]
+
+
+@pytest.mark.parametrize("connected", [None, KEY, WINDOWS_KEY])
+@pytest.mark.parametrize("removed", [AGENT_ID, WINDOWS_ID])
+async def test_remove_system(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    dual_boot: MockConfigEntry,
+    removed: str,
+    connected: str | None,
+) -> None:
+    """The other system and everything else in the entry stay."""
+    await setup(hass, dual_boot)
+    coordinator = dual_boot.runtime_data
+    if connected:
+        system = "Windows" if connected == WINDOWS_KEY else "Debian GNU/Linux"
+        websocket = await agent.connect(connected, os=system)
+    result = await _menu(hass, dual_boot, "remove_system")
+    assert _choices(result) == {
+        AGENT_ID: "my-pc (Debian GNU/Linux)",
+        WINDOWS_ID: "my-pc (Windows)",
+    }
+    result = await _configure(hass, result, system=removed)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "system_removed"
+
+    left, key, system, old_key = (
+        (WINDOWS_ID, WINDOWS_KEY, "Windows", KEY)
+        if removed == AGENT_ID
+        else (AGENT_ID, KEY, "Debian GNU/Linux", WINDOWS_KEY)
+    )
+    assert dual_boot.unique_id == left
+    assert dual_boot.data == {
+        "key_hash": hash_key(key),
+        "hostname": "my-pc",
+        "os": system,
+        "mac": MAC,
+    }
+    assert await agent.refused(old_key) == (401, "invalid_key")
+    if connected == old_key:
+        assert (await websocket.receive(timeout=1)).data == 1001
+    elif connected:
+        await agent.status()
+        assert coordinator.is_ready
+    await agent.connect(key)
+    assert dual_boot.runtime_data is coordinator
+    assert not hass.config_entries.flow.async_progress()
+
+
+async def test_remove_last_system(
+    hass: HomeAssistant, agent: FakeAgent, dual_boot: MockConfigEntry
+) -> None:
+    """The last system stays, one that is already gone counts as removed."""
+    await setup(hass, dual_boot)
+    last = await _menu(hass, dual_boot, "remove_system")
+    gone = await _menu(hass, dual_boot, "remove_system")
+    menu = await dual_boot.start_reconfigure_flow(hass)
+    await agent.connect(WINDOWS_KEY)
+    await agent.bye("unpaired")
+    data = dict(dual_boot.data)
+
+    result = await _configure(hass, gone, system=WINDOWS_ID)
+    assert result["reason"] == "system_removed"
+    result = await _configure(hass, last, system=AGENT_ID)
+    assert result["errors"] == {"base": "last_system"}
+    assert list(_choices(result)) == [AGENT_ID]
+    result = await _configure(hass, menu, next_step_id="remove_system")
+    assert result["menu_options"] == ["pair_again", "add_system"]
+    assert dual_boot.data == data
+
+    # Unpaired while the form was open.
+    await agent.connect()
+    await agent.bye("unpaired")
+    result = await _configure(hass, last, system=AGENT_ID)
+    assert result["reason"] == "system_removed"
+    hass.config_entries.flow.async_abort(menu["flow_id"])
+    await hass.async_block_till_done()
+    assert _sources(hass) == [SOURCE_REAUTH]
+    assert dual_boot.unique_id == AGENT_ID
 
 
 async def test_options(

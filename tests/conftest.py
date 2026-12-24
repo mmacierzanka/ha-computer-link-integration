@@ -22,6 +22,8 @@ from homeassistant.util import dt as dt_util
 
 AGENT_ID = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 KEY = "k" * 43
+WINDOWS_ID = "1" * 64
+WINDOWS_KEY = "w" * 43
 MAC = "aa:bb:cc:dd:ee:ff"
 PROTOCOL = "ha-computer-link.v1"
 
@@ -166,6 +168,29 @@ def entry(hass: HomeAssistant) -> MockConfigEntry:
         data={"key_hash": hash_key(KEY), "mac": MAC},
     )
     entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.fixture
+def dual_boot(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry:
+    """Return the same computer with a second system."""
+    hass.config_entries.async_update_entry(
+        entry,
+        data={
+            "key_hash": hash_key(KEY),
+            "hostname": "my-pc",
+            "os": "Debian GNU/Linux",
+            "mac": MAC,
+            "more_systems": [
+                {
+                    "agent_id": WINDOWS_ID,
+                    "key_hash": hash_key(WINDOWS_KEY),
+                    "hostname": "my-pc",
+                    "os": "Windows",
+                }
+            ],
+        },
+    )
     return entry
 
 

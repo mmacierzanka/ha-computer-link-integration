@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util.json import json_loads_object
 
-from .const import CONF_KEY_HASH, DOMAIN
+from .const import DOMAIN
 from .coordinator import AgentConfigEntry
 from .pairing import (
     DATA_PAIRINGS,
@@ -24,6 +24,7 @@ from .pairing import (
     hash_key,
 )
 from .protocol import MAX_MESSAGE_SIZE, PAIR_REQUEST, VersionError, common_version
+from .systems import has_key
 
 MAX_PAIR_REQUEST_SIZE = 4 * 1024
 HEARTBEAT = 15
@@ -119,7 +120,7 @@ class ConnectView(HomeAssistantView):
             (
                 entry
                 for entry in hass.config_entries.async_entries(DOMAIN)
-                if key_hash and entry.data.get(CONF_KEY_HASH) == key_hash
+                if key_hash and has_key(entry, key_hash)
             ),
             None,
         )
