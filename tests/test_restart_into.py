@@ -500,6 +500,18 @@ async def test_issue(
     assert not issues
 
 
+async def test_issue_without_a_message(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """The code stands for it, as plain and as short."""
+    error = {"agent_id": WINDOWS_ID, "code": "`a\nb" + "x" * 500, "message": " "}
+    await agent.connect(os=LINUX, restart_into_error=error)
+    [issue] = ir.async_get(hass).issues.values()
+    message = issue.translation_placeholders["message"]
+    assert message.startswith("'a bxxx")
+    assert len(message) == 200
+
+
 @pytest.mark.parametrize("how", ["system", "unload", "remove", "failed_unload"])
 async def test_issue_disappears(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, how: str

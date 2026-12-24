@@ -153,7 +153,7 @@
     },
     "restart_into_no_boot_entry": {
       "title": "{name}: restarting into {system} failed",
-      "description": "The computer has no boot entry for this system, so it stayed on.\n\nOpen the HA Computer Link settings on the computer, choose the boot entry of this system in the tab **Systems**, and repeat the restart."
+      "description": "The computer stayed on, because no boot entry is chosen on it for this system, or the chosen one no longer exists.\n\nOpen the HA Computer Link settings on the computer, choose the boot entry of this system in the tab **Systems**, and repeat the restart."
     },
     "restart_into_failed": {
       "title": "{name}: restarting into {system} failed",
@@ -198,7 +198,7 @@
       "message": "The computer couldn't show the notification: {message}"
     },
     "no_boot_entry": {
-      "message": "The computer has no boot entry for this system. Open the HA Computer Link settings on the computer and choose the entry in the tab Systems."
+      "message": "No boot entry is chosen for this system on the computer, or the chosen one no longer exists. Open the HA Computer Link settings on the computer and choose the entry in the tab Systems."
     },
     "command_failed": {
       "message": "The computer refused the command: {message}"

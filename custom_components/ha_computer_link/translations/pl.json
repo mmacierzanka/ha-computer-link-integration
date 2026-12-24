@@ -153,7 +153,7 @@
     },
     "restart_into_no_boot_entry": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
-      "description": "Komputer nie ma wpisu rozruchowego dla tego systemu, więc pozostał włączony.\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
+      "description": "Komputer pozostał włączony, bo nie wybrano na nim wpisu rozruchowego tego systemu albo wybrany już nie istnieje.\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
     },
     "restart_into_failed": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
@@ -198,7 +198,7 @@
       "message": "Komputer nie mógł pokazać powiadomienia: {message}"
     },
     "no_boot_entry": {
-      "message": "Komputer nie ma wpisu rozruchowego dla tego systemu. Otwórz na komputerze ustawienia HA Computer Link i wybierz wpis w zakładce Systemy."
+      "message": "Na komputerze nie wybrano wpisu rozruchowego tego systemu albo wybrany już nie istnieje. Otwórz na komputerze ustawienia HA Computer Link i wybierz wpis w zakładce Systemy."
     },
     "command_failed": {
       "message": "Komputer odrzucił polecenie: {message}"

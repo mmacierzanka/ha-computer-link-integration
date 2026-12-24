@@ -344,7 +344,9 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 "name": self.config_entry.title,
                 "system": name,
                 # Inside backticks the frontend shows it as it is.
-                "message": _plain(error["message"]).replace("`", "'") or error["code"],
+                "message": _plain(error["message"].strip() or error["code"]).replace(
+                    "`", "'"
+                ),
             },
         )
 
