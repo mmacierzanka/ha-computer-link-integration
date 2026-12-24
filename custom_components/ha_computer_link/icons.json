@@ -9,6 +9,9 @@
       },
       "restart": {
         "default": "mdi:restart"
+      },
+      "restart_into": {
+        "default": "mdi:restart"
       }
     },
     "notify": {

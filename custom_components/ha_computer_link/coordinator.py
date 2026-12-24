@@ -78,6 +78,7 @@ COMMAND_ERRORS = {
     "blocked",
     "internal",
     "lock_unconfirmed",
+    "no_boot_entry",
     "no_session",
     "not_shown",
     "unknown_action",

@@ -80,6 +80,9 @@
       },
       "restart": {
         "name": "Restart"
+      },
+      "restart_into": {
+        "name": "Restart into {system}"
       }
     },
     "lock": {
@@ -177,6 +180,9 @@
     },
     "not_shown": {
       "message": "The computer couldn't show the notification: {message}"
+    },
+    "no_boot_entry": {
+      "message": "The computer has no boot entry for this system. Open the HA Computer Link settings on the computer and choose the entry in the tab Systems."
     },
     "command_failed": {
       "message": "The computer refused the command: {message}"

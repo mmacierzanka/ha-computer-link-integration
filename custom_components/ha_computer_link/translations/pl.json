@@ -80,6 +80,9 @@
       },
       "restart": {
         "name": "Uruchom ponownie"
+      },
+      "restart_into": {
+        "name": "Uruchom ponownie: {system}"
       }
     },
     "lock": {
@@ -177,6 +180,9 @@
     },
     "not_shown": {
       "message": "Komputer nie mógł pokazać powiadomienia: {message}"
+    },
+    "no_boot_entry": {
+      "message": "Komputer nie ma wpisu rozruchowego dla tego systemu. Otwórz na komputerze ustawienia HA Computer Link i wybierz wpis w zakładce Systemy."
     },
     "command_failed": {
       "message": "Komputer odrzucił polecenie: {message}"
