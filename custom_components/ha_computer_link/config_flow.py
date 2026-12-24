@@ -26,6 +26,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
 )
 from homeassistant.loader import async_get_integration
@@ -33,9 +36,17 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util.network import is_ipv4_address
 
 from . import PLATFORMS
-from .const import CONF_KEY_HASH, CONF_STARTUP_TIME, DEFAULT_STARTUP_TIME, DOMAIN
+from .const import (
+    CONF_HOSTNAME,
+    CONF_KEY_HASH,
+    CONF_STARTUP_TIME,
+    DEFAULT_STARTUP_TIME,
+    DOMAIN,
+)
 from .pairing import Pairing
+from .systems import async_find_entry, async_remove_system, system_names
 
+CONF_SYSTEM = "system"
 BROWSER_TIMEOUT = 10
 OPTIONS_SCHEMA = probatio.Schema(
     {
@@ -52,6 +63,20 @@ OPTIONS_SCHEMA = probatio.Schema(
         ),
     }
 )
+
+
+def _system_schema(names: dict[str, str]) -> probatio.Schema:
+    """Return the form that asks for one of the systems."""
+    options = [
+        SelectOptionDict(value=agent_id, label=name) for agent_id, name in names.items()
+    ]
+    return probatio.Schema(
+        {
+            probatio.Required(CONF_SYSTEM): SelectSelector(
+                SelectSelectorConfig(options=options)
+            )
+        }
+    )
 
 
 async def _async_prepare(hass: HomeAssistant) -> None:
@@ -71,6 +96,7 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize the flow."""
         self._pairing: Pairing | None = None
+        self._replace: str | None = None  # The system chosen to be paired again.
         self._progress_task: asyncio.Task[Any] | None = None
         self._reauth_error: str | None = None
         self._cancel_timer: CALLBACK_TYPE | None = None
@@ -93,8 +119,52 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Pair a computer again, or its replacement."""
+        """Ask what to do with the systems of a computer."""
+        names = system_names(self._get_reconfigure_entry())
+        if not names:
+            return await self.async_step_pair_again()
+        options = ["pair_again", "add_system"]
+        if len(names) > 1:
+            options.append("remove_system")
+        return self.async_show_menu(step_id="reconfigure", menu_options=options)
+
+    async def async_step_pair_again(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pair a system again, or its replacement."""
+        entry = self._get_reconfigure_entry()
+        names = system_names(entry)
+        if user_input is None and len(names) > 1:
+            return self.async_show_form(
+                step_id="pair_again", data_schema=_system_schema(names)
+            )
+        self._replace = user_input[CONF_SYSTEM] if user_input else entry.unique_id
         return await self.async_step_pair()
+
+    async def async_step_add_system(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pair another system of the same computer."""
+        return await self.async_step_pair()
+
+    async def async_step_remove_system(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove a system, which may be off, but not the last one."""
+        entry = self._get_reconfigure_entry()
+        names = system_names(entry)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if list(names) != [user_input[CONF_SYSTEM]]:
+                async_remove_system(self.hass, entry, user_input[CONF_SYSTEM])
+                return self.async_abort(reason="system_removed")
+            errors["base"] = "last_system"
+        elif len(names) < 2:
+            # Another one was removed while the menu was open.
+            return await self.async_step_reconfigure()
+        return self.async_show_form(
+            step_id="remove_system", data_schema=_system_schema(names), errors=errors
+        )
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -122,7 +192,7 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._pairing is None:
             await asyncio.shield(self.hass.async_create_task(_async_prepare(self.hass)))
             self._pairing = Pairing(
-                self.hass, self.flow_id, self.context.get("entry_id")
+                self.hass, self.flow_id, self.context.get("entry_id"), self._replace
             )
             self._progress_task = self.hass.async_create_background_task(
                 asyncio.wait({self._pairing.outcome}), f"{DOMAIN} pairing"
@@ -178,9 +248,8 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
 
         computer = self._pairing.computer
         assert computer is not None
-        entry = await self.async_set_unique_id(
-            computer.agent_id, raise_on_progress=False
-        )
+        await self.async_set_unique_id(computer.agent_id, raise_on_progress=False)
+        entry = async_find_entry(self.hass, computer.agent_id)
         if not computer.is_new:
             return self.async_abort(
                 reason="paired_again",
@@ -188,7 +257,11 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         if entry is None:
             return self.async_create_entry(
-                title=computer.hostname, data={CONF_KEY_HASH: computer.key_hash}
+                title=computer.hostname,
+                data={
+                    CONF_KEY_HASH: computer.key_hash,
+                    CONF_HOSTNAME: computer.hostname,
+                },
             )
 
         # The other one is adding the entry and removes this flow when it is done,

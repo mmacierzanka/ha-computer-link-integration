@@ -18,6 +18,7 @@ The program and the integration always have the same version number, raised in b
 - The computer opens one WebSocket to Home Assistant and keeps it open. Home Assistant never connects to the computer and polls nothing.
 - `views.py`: both addresses, in the order of checks from the protocol. `401` and `403` are returned, never raised: raising counts as a failed login and can ban the computer.
 - `pairing.py`: codes of the open config flows (memory only) and the keys given out for them. The entry stores only the SHA-256 hash of the key.
+- `systems.py`: the operating systems of one computer. The only place that knows where the entry keeps them.
 - `config_flow.py`: shows the code in a progress step. Its last step is run by the browser or, 10 seconds later, by the integration, and must take effect once.
 - `coordinator.py`: the connection, its commands and the state for the entities, which outlives a short interruption.
 - `notifications.py`: turns a notification written for the companion app into what is sent to the computer and what the event contains.
@@ -26,9 +27,11 @@ The program and the integration always have the same version number, raised in b
 
 ## Rules that are easy to break
 
-- One config entry is one computer. The unique ID is the `agent_id`; entity and device IDs use the entry ID, because a replaced computer has another `agent_id`.
+- One config entry is one computer with one or several systems (dual boot). The unique ID is the `agent_id` of the first one; entity and device IDs use the entry ID, because the first system can be replaced or removed.
+- An `agent_id` is at most once in all entries. Look for it with `async_find_entry`: Home Assistant knows only the unique IDs. Read and write systems only with the functions of `systems.py`. Two things use the entry directly: a new one is created with its first system, and `CONF_KEY_HASH in entry.data` tells whether any system is still paired.
+- 0.5.0 must still work with the first system after a downgrade, so its fields stay where they are and there is no migration.
 - Never queue or repeat a command, and keep `PARALLEL_UPDATES = 0`: a command must not reach the computer late.
-- Don't reload the entry when the key, the `agent_id` or the MAC address changes: it aborts the open reauthentication.
+- Don't reload the entry when its systems or the MAC address change: it aborts the open reauthentication.
 - The handler of the WebSocket is cancelled when the connection breaks, so its `finally` must not await. Never wait for an old connection to close.
 - The action that sends a notification never raises because of the computer or its data, and never waits: one script sends to several devices.
 - Don't add a legacy notify platform for it. It would also register `notify.notify` when it comes first.

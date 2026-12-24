@@ -65,11 +65,26 @@ Prefer an `https://` address. With `http://` anyone who can read the traffic in 
 
 | Situation | What to do |
 |---|---|
-| The computer was disconnected in its settings | Home Assistant asks for a new pairing under **Settings**. Open the request, submit it and enter the code on the computer. |
-| The system was reinstalled, or another computer takes its place | Choose **Reconfigure** in the menu of the integration entry and enter the code on the computer. Entities, automations and options stay. |
-| The address of Home Assistant changed | Pair again with the new address, through **Reconfigure** or **Add integration**. A computer that is already known isn't added twice. |
+| The computer was disconnected in its settings | Home Assistant asks for a new pairing under **Settings**. Open the request, submit it and enter the code on the computer. With [several systems](#dual-boot) only this one is removed: choose **Reconfigure**, then **Add another system**. |
+| The system was reinstalled, or another computer takes its place | Choose **Reconfigure** in the menu of the integration entry, then **Pair again or replace a system**, and enter the code on the computer. Entities, automations and options stay. |
+| The address of Home Assistant changed | Pair again with the new address, the same way or through **Add integration**. A computer that is already known isn't added twice. |
 
 The previous key stops working as soon as the new code is used.
+
+### Dual boot
+
+A computer with several operating systems, of which one runs at a time, can be one device in Home Assistant. The entities, automations and the action for notifications then work with whichever system is running, and the sensor **Operating system** shows which one it is.
+
+1. Pair the first system as [above](#pairing-a-computer).
+2. Start the other system and install HA Computer Link in it.
+3. In Home Assistant, choose **Reconfigure** in the menu of the integration entry, then **Add another system**, and enter the code in that system.
+
+**Remove a system** in the same menu removes one of them, also when it isn't running. Disconnecting a system in its own settings does the same.
+
+- If the other system already has an entry of its own, delete that entry first.
+- Waking only turns the computer on. Which system starts is up to its boot loader.
+- Two systems that run at the same time, e.g. one of them in a virtual machine, need an entry each: use **Add integration** for the second one.
+- After a downgrade of the integration to 0.5.0 only the first system can connect.
 
 ## Entities
 
@@ -245,7 +260,7 @@ The settings of HA Computer Link on the computer show the reason. The most commo
 - **Certificate.** The computer must trust it. Add your own CA or self-signed certificate to the system's CA list on the computer and restart the service. The certificate must be issued for the name in the address.
 - **WebSocket blocked.** A reverse proxy in front of Home Assistant must pass WebSocket connections on (the `Upgrade` and `Connection` headers).
 - **The computer is blocked.** Check `ip_bans.yaml` in Home Assistant and the rules of the proxy.
-- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new `/etc/machine-id`, restart its service and pair it.
+- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new `/etc/machine-id`, restart its service and pair it. If you added [another system](#dual-boot) to the computer, both may be running at the same time.
 
 ### The pairing page shows "Invalid flow specified" or keeps showing an old code
 

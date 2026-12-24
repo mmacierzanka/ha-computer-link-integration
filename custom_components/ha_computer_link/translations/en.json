@@ -4,6 +4,33 @@
       "pair": {
         "title": "Pair a computer"
       },
+      "reconfigure": {
+        "title": "Reconfigure the computer",
+        "menu_options": {
+          "pair_again": "Pair again or replace a system",
+          "add_system": "Add another system",
+          "remove_system": "Remove a system"
+        },
+        "menu_option_descriptions": {
+          "pair_again": "After reinstalling the system, replacing the computer or changing the address of Home Assistant.",
+          "add_system": "For a computer with several operating systems, of which one runs at a time. First start the one that you want to add.",
+          "remove_system": "The computer stays in Home Assistant with its other systems."
+        }
+      },
+      "pair_again": {
+        "title": "Pair again or replace a system",
+        "description": "If the code is used in a new or reinstalled system, it takes the place of the chosen one.",
+        "data": {
+          "system": "System"
+        }
+      },
+      "remove_system": {
+        "title": "Remove a system",
+        "description": "The chosen system can no longer connect to Home Assistant. To use it again, add it with a new code.",
+        "data": {
+          "system": "System"
+        }
+      },
       "reauth_confirm": {
         "title": "Pair {name} again",
         "description": "{name} was disconnected in its HA Computer Link settings. Home Assistant can still wake it, but can't shut it down or tell whether it is on.\n\nTo use it again, go to the computer and select **Submit** here to get a pairing code."
@@ -14,13 +41,15 @@
     },
     "error": {
       "code_expired": "The code has expired. Submit again to get a new one.",
-      "too_many_attempts": "A wrong code was entered too many times. Submit again to get a new one."
+      "too_many_attempts": "A wrong code was entered too many times. Submit again to get a new one.",
+      "last_system": "This is the last system of the computer. To remove it, delete the integration entry."
     },
     "abort": {
       "added": "The computer has been added.",
       "paired_again": "{name} was already added. It is now paired again and keeps its settings and entities.",
       "code_expired": "The code has expired. Start again to get a new one.",
-      "too_many_attempts": "A wrong code was entered too many times. Start again to get a new one."
+      "too_many_attempts": "A wrong code was entered too many times. Start again to get a new one.",
+      "system_removed": "The system has been removed."
     }
   },
   "options": {
