@@ -142,6 +142,22 @@
     "integration_outdated": {
       "title": "Zaktualizuj integrację HA Computer Link",
       "description": "Program na komputerze {name} jest nowszy niż ta wersja integracji, więc komputer nie może się połączyć. Zaktualizuj integrację HA Computer Link i uruchom ponownie Home Assistanta."
+    },
+    "restart_into_blocked": {
+      "title": "{name}: nie udało się uruchomić systemu {system}",
+      "description": "Inny program na komputerze blokował ponowne uruchomienie, na przykład aktualizacja systemu. Komputer pozostał włączony. Spróbuj ponownie później."
+    },
+    "restart_into_boot_next_failed": {
+      "title": "{name}: nie udało się uruchomić systemu {system}",
+      "description": "Komputer nie mógł ustawić wpisu rozruchowego tego systemu, więc pozostał włączony. Powód: `{message}`\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** ponownie wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
+    },
+    "restart_into_no_boot_entry": {
+      "title": "{name}: nie udało się uruchomić systemu {system}",
+      "description": "Komputer nie ma wpisu rozruchowego dla tego systemu, więc pozostał włączony.\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
+    },
+    "restart_into_failed": {
+      "title": "{name}: nie udało się uruchomić systemu {system}",
+      "description": "Komputer pozostał włączony. Powód: `{message}`\n\nPowtórz uruchomienie."
     }
   },
   "exceptions": {

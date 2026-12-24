@@ -1,6 +1,7 @@
 """Tests for restarting from one system of a computer into another."""
 
 import asyncio
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.translation import async_get_translations
 
 from .conftest import (
     AGENT_ID,
@@ -444,11 +446,92 @@ async def test_replaced(
     assert (message.data, message.extra) == (4000, reason)
 
 
+def _error(
+    code: str = "boot_next_failed", agent_id: str = WINDOWS_ID
+) -> dict[str, Any]:
+    """Return the fields of a status after a failed restart."""
+    message = "the\n`reason`" + "x" * 500
+    error = {"agent_id": agent_id, "code": code, "message": message}
+    return {"os": LINUX, "restart_into_error": error}
+
+
+@pytest.mark.parametrize(
+    ("code", "key"),
+    [
+        ("no_boot_entry", "restart_into_no_boot_entry"),
+        ("boot_next_failed", "restart_into_boot_next_failed"),
+        ("blocked", "restart_into_blocked"),
+        ("internal", "restart_into_failed"),
+        ("added_later", "restart_into_failed"),
+    ],
+)
+async def test_issue(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    code: str,
+    key: str,
+) -> None:
+    """The user learns why the computer stayed on, until the next status without it."""
+    issues = ir.async_get(hass).issues
+    await agent.connect(os=LINUX, shutdown=REBOOT)
+    assert hass.states.get(STATE).state == "restarting"
+    await agent.status(**_error(code))
+    assert hass.states.get(STATE).state == "on"
+    [issue] = issues.values()
+    assert issue.translation_key == key
+    placeholders = issue.translation_placeholders
+    assert (placeholders["name"], placeholders["system"]) == ("my-pc", "Windows")
+    assert placeholders["message"].startswith("the 'reason'xxx")
+    assert len(placeholders["message"]) == 200
+    for language, tab in (("en", "**Systems**"), ("pl", "**Systemy**")):
+        texts = await async_get_translations(hass, language, "issues", [DOMAIN])
+        title, text = (
+            texts[f"component.{DOMAIN}.issues.{key}.{part}"].format(**placeholders)
+            for part in ("title", "description")
+        )
+        assert "my-pc" in title
+        assert "Windows" in title
+        assert (tab in text) == (code in ("no_boot_entry", "boot_next_failed"))
+
+    await agent.bye("sleep")
+    assert issues
+    await agent.connect(os=LINUX)
+    assert not issues
+
+
+@pytest.mark.parametrize("how", ["system", "unload", "remove", "failed_unload"])
+async def test_issue_disappears(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry, how: str
+) -> None:
+    """Nothing is left of a system or a computer that is gone."""
+    issues = ir.async_get(hass).issues
+    await agent.connect(**_error(agent_id=NEW_ID))
+    assert not issues  # Not a system of this computer.
+    await agent.status(**_error())
+    assert len(issues) == 1
+    if how == "system":
+        async_remove_system(hass, loaded, WINDOWS_ID)
+    elif how == "unload":
+        await hass.config_entries.async_unload(loaded.entry_id)
+    elif how == "remove":
+        await hass.config_entries.async_remove(loaded.entry_id)
+    else:
+        with patch(
+            "custom_components.ha_computer_link.async_unload_entry", return_value=False
+        ):
+            await hass.config_entries.async_remove(loaded.entry_id)
+    assert not issues
+
+
 async def test_diagnostics(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
     """The boot entries and the other systems are as private as the agent_id."""
-    await agent.connect(boot_entry=BOOT_ENTRY, restart_targets=[WINDOWS_ID], mac=MAC)
+    await agent.connect(
+        **_error(), boot_entry=BOOT_ENTRY, restart_targets=[WINDOWS_ID], mac=MAC
+    )
     text = str(await async_get_config_entry_diagnostics(hass, loaded))
+    assert "boot_next_failed" in text
     for private in (WINDOWS_ID, BOOT_ENTRY, MAC):
         assert private not in text

@@ -25,6 +25,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -86,7 +87,15 @@ COMMAND_ERRORS = {
     "unlock_unconfirmed",
 }
 
+# Those with a repair issue of their own.
+RESTART_INTO_ERRORS = {"blocked", "boot_next_failed", "no_boot_entry"}
+
 type AgentConfigEntry = ConfigEntry[AgentCoordinator]
+
+
+def _plain(text: str) -> str:
+    """Return the text of an error from the computer in one short line."""
+    return " ".join(text.split())[:200]
 
 
 class NoAnswerError(HomeAssistantError):
@@ -111,6 +120,8 @@ class AgentState:
     asleep: bool = False
     # The agent_id of the systems that the running one can start.
     restart_targets: tuple[str, ...] = ()
+    # Why the last restart into another system didn't come, until the next status.
+    restart_into_error: dict[str, str] | None = None
 
 
 class Connection:
@@ -234,6 +245,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self, _hass: HomeAssistant, entry: AgentConfigEntry
     ) -> None:
         """Show the systems as they are now, also to the connected one."""
+        self._async_update_issue()
         self.async_update_listeners()
         connection = self._connection
         if connection is None or not has_key(entry, connection.key_hash):
@@ -292,6 +304,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 locked=status["locked"],
                 can_unlock=status["can_unlock"],
                 restart_targets=tuple(status["restart_targets"]),
+                restart_into_error=status["restart_into_error"],
             )
         )
         entry = self.config_entry
@@ -304,10 +317,36 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                     if value := status.get(key):
                         system[key] = value
         async_set_systems(self.hass, entry, systems)
+        self._async_update_issue()
         if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_MAC: status["mac"]}
             )
+
+    @callback
+    def _async_update_issue(self) -> None:
+        """Tell the user why the computer didn't restart into another system."""
+        issue_id = f"restart_into_{self.config_entry.entry_id}"
+        error = self.data.restart_into_error
+        name = error and restart_names(self.config_entry).get(error["agent_id"])
+        if not error or not name:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        code = error["code"] if error["code"] in RESTART_INTO_ERRORS else "failed"
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=f"restart_into_{code}",
+            translation_placeholders={
+                "name": self.config_entry.title,
+                "system": name,
+                # Inside backticks the frontend shows it as it is.
+                "message": _plain(error["message"]).replace("`", "'") or error["code"],
+            },
+        )
 
     @callback
     def _async_unpair(self, connection: Connection) -> None:
@@ -348,6 +387,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._async_cancel_startup()
         self._async_cancel_restart()
         self.async_drop_connection()
+        self.data = replace(self.data, restart_into_error=None)
+        self._async_update_issue()
 
     @callback
     def _async_detach(self, connection: Connection, *, at_once: bool = False) -> None:
@@ -500,7 +541,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key=code if code in COMMAND_ERRORS else "command_failed",
-                translation_placeholders={"message": " ".join(text.split())[:200]},
+                translation_placeholders={"message": _plain(text)},
             )
 
     @callback
