@@ -4,12 +4,12 @@ Home Assistant integration for [HA Computer Link](https://github.com/mmacierzank
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down** and **restart** after a countdown that can be cancelled.
-- **Lock** the screen, and **unlock** it if you allow that on the computer.
+- **Lock** the screen, and on Linux **unlock** it if you allow that on the computer.
 - **Notifications** on the computer, with a priority and buttons, in the format of the companion app.
 - **State** of the computer, also whether it is locked or asleep, and the name of its operating system.
 - **More coming soon.**
 
-The computer connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
+The computer runs Linux or Windows: see the installation of the program on [Linux](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install.md) or [Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md). It connects to Home Assistant, never the other way round, so it needs no open port, firewall rule or fixed address.
 
 ## Installation
 
@@ -92,7 +92,7 @@ A computer with several operating systems, of which one runs at a time, can be o
 |---|---|
 | Switch, named after the computer | On when the computer is connected and isn't about to shut down. Turning it off starts the countdown. Turning it on cancels the countdown, or wakes the computer when it is off. It stays on while the computer is starting or restarting, and turning it on doesn't cancel the countdown to a restart. Its attributes `computer_state` and `operating_system` have the same values as the two sensors below, so that one card can show everything. |
 | Sensor **State** | What the computer is doing, see below. |
-| Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux`. Unknown when the computer isn't connected. |
+| Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux` or `Windows`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
 | Lock **Screen lock** | Locks the screen, and unlocks it if you [allow that](#unlocking-the-screen) on the computer. Available only when the computer is connected and someone is logged in to its desktop. |
 | Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
@@ -109,11 +109,11 @@ A computer with several operating systems, of which one runs at a time, can be o
 | Restarting | `restarting` | A countdown to a restart is running, or the computer is restarting and hasn't connected again yet. |
 | Asleep | `asleep` | The computer went to sleep. Shown until it connects or is starting, or until Home Assistant restarts. |
 
-The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute.
+The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute. A Windows computer restarted from its Start menu is shown as off until it is back, see the [differences on Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#differences-from-linux).
 
 ### Unlocking the screen
 
-Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs version 0.5.0 and an `https://` address of Home Assistant. Without that you can still lock it with **Screen lock**, but unlocking ends with an error.
+Home Assistant can't unlock the screen unless you allow it in the HA Computer Link settings on the computer, which needs Linux, version 0.5.0 and an `https://` address of Home Assistant. Windows has no unlocking. Without that you can still lock it with **Screen lock**, but unlocking ends with an error.
 
 **Once you allow it, whoever controls Home Assistant gets into your session without your password.** That means every user of Home Assistant who can use the lock, every automation and script, and anyone who takes over an account or Home Assistant itself. It also means people who use the lock through a voice assistant or a bridge such as HomeKit, which may include locks by default. Allow it only if you trust all of them as much as someone who knows your password.
 
@@ -235,7 +235,7 @@ Each notification can be answered once. Buttons of the last 100 notifications of
 | `data.tag` | Replaces the notification with the same tag. Up to 200 characters. |
 | `data.clickAction`, `data.url` | Opened by a click on the notification: a path in Home Assistant, e.g. `/lovelace/door`, or an address with `http://` or `https://`. The first one that is valid counts. |
 | `data.actions` | The first three buttons that can be shown, with `action`, `title` up to 100 characters and `uri` as above. A button that asks for text (`REPLY` or `behavior: textInput`), or one with `action: URI` and an address the computer can't open, is left out. |
-| `data.push.interruption-level` | How important the notification is, as on an iPhone: `passive` is a low priority, `active` a normal one. `time-sensitive` and `critical` are critical: in KDE Plasma such a notification appears also during Do Not Disturb and stays on the screen until you close it. Any other value counts as `active`. |
+| `data.push.interruption-level` | How important the notification is, as on an iPhone: `passive` is a low priority, `active` a normal one. `time-sensitive` and `critical` are critical: in KDE Plasma such a notification appears also during Do Not Disturb and stays on the screen until you close it, on Windows it stays there too. Any other value counts as `active`. |
 | `message: clear_notification` | Removes the notification with the given `data.tag`. |
 
 All other fields are ignored, and so are commands for a phone, such as `command_screen_on` or `TTS`. The event still contains the ignored fields of `data`, e.g. `action_data`.
@@ -257,10 +257,10 @@ The settings of HA Computer Link on the computer show the reason. The most commo
 - **Wrong code.** It was used, has expired, or its window in Home Assistant was closed. Get a new one.
 - **The integration wasn't found.** The address leads to something else, or the integration isn't installed, or Home Assistant hasn't been restarted since. Check it by opening the same address in a browser on the computer.
 - **Redirect.** Enter the final address, often the one with `https://`.
-- **Certificate.** The computer must trust it. Add your own CA or self-signed certificate to the system's CA list on the computer and restart the service. The certificate must be issued for the name in the address.
+- **Certificate.** The computer must trust it. Add your own CA or self-signed certificate to the system's CA list on the computer, on Windows to the trusted root authorities of the local computer, and restart the service. The certificate must be issued for the name in the address.
 - **WebSocket blocked.** A reverse proxy in front of Home Assistant must pass WebSocket connections on (the `Upgrade` and `Connection` headers).
 - **The computer is blocked.** Check `ip_bans.yaml` in Home Assistant and the rules of the proxy.
-- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new `/etc/machine-id`, restart its service and pair it. If you added [another system](#dual-boot) to the computer, both may be running at the same time.
+- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new machine ID (Linux: `/etc/machine-id`, [Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#problems): `MachineGuid`), restart its service and pair it. If you added [another system](#dual-boot) to the computer, both may be running at the same time.
 
 ### The pairing page shows "Invalid flow specified" or keeps showing an old code
 
