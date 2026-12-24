@@ -3,7 +3,7 @@
 Home Assistant integration for [HA Computer Link](https://github.com/mmacierzanka/ha-computer-link), which connects your computer to Home Assistant.
 
 - **Turn on** with Wake-on-LAN.
-- **Shut down** and **restart** after a countdown that can be cancelled.
+- **Shut down** and **restart** after a countdown that can be cancelled. At its end Windows closes programs by force, and **unsaved work is lost**.
 - **Lock** the screen, and on Linux **unlock** it if you allow that on the computer.
 - **Notifications** on the computer, with a priority and buttons, in the format of the companion app.
 - **State** of the computer, also whether it is locked or asleep, and the name of its operating system.
@@ -13,7 +13,7 @@ The computer runs Linux or Windows: see the installation of the program on [Linu
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0. These versions apply to Linux. Windows needs a release of the program that contains the installer.
 
 ### From the Marketplace or HACS
 
@@ -109,7 +109,7 @@ A computer with several operating systems, of which one runs at a time, can be o
 | Restarting | `restarting` | A countdown to a restart is running, or the computer is restarting and hasn't connected again yet. |
 | Asleep | `asleep` | The computer went to sleep. Shown until it connects or is starting, or until Home Assistant restarts. |
 
-The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute. A Windows computer restarted from its Start menu is shown as off until it is back, see the [differences on Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#differences-from-linux).
+The computer reports every change at once. When it shuts down or goes to sleep, it is shown as off or asleep immediately. When the connection breaks for another reason, the entities keep the last state for 10 seconds, and a computer that vanished without a word, e.g. after losing power, is noticed after at most 25 seconds. After a start of Home Assistant the state is unknown until the computer connects, for up to a minute. With fast startup, on by default, **Shut down** in the Start menu of Windows shows the computer as asleep, not off, so automations that wait for `off` don't fire. A restart from the Start menu or by Windows Update shows it as off until it is back, see the [differences on Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#differences-from-linux).
 
 ### Unlocking the screen
 
@@ -235,7 +235,7 @@ Each notification can be answered once. Buttons of the last 100 notifications of
 | `data.tag` | Replaces the notification with the same tag. Up to 200 characters. |
 | `data.clickAction`, `data.url` | Opened by a click on the notification: a path in Home Assistant, e.g. `/lovelace/door`, or an address with `http://` or `https://`. The first one that is valid counts. |
 | `data.actions` | The first three buttons that can be shown, with `action`, `title` up to 100 characters and `uri` as above. A button that asks for text (`REPLY` or `behavior: textInput`), or one with `action: URI` and an address the computer can't open, is left out. |
-| `data.push.interruption-level` | How important the notification is, as on an iPhone: `passive` is a low priority, `active` a normal one. `time-sensitive` and `critical` are critical: in KDE Plasma such a notification appears also during Do Not Disturb and stays on the screen until you close it, on Windows it stays there too. Any other value counts as `active`. |
+| `data.push.interruption-level` | How important the notification is, as on an iPhone: `passive` is a low priority, `active` a normal one. `time-sensitive` and `critical` are critical: in KDE Plasma such a notification appears also during Do Not Disturb and stays on the screen until you close it, on Windows it also stays on the screen until you close it. Any other value counts as `active`. |
 | `message: clear_notification` | Removes the notification with the given `data.tag`. |
 
 All other fields are ignored, and so are commands for a phone, such as `command_screen_on` or `TTS`. The event still contains the ignored fields of `data`, e.g. `action_data`.
@@ -247,6 +247,7 @@ All other fields are ignored, and so are commands for a phone, such as `command_
 - When the desktop doesn't confirm that it locked or unlocked the screen, the action fails too. The screen may be locked or not.
 - Waking works only after the computer has connected at least once, because that is how Home Assistant learns its MAC address.
 - Wake-on-LAN must be turned on in the computer's firmware and network card. The `wake_on_lan` integration isn't needed.
+- After **Shut down** in the Start menu with fast startup Windows turns Wake-on-LAN off.
 
 ## Troubleshooting
 
@@ -273,6 +274,7 @@ A repair issue under **Settings** says which side to update. After updating the 
 ### Waking doesn't work
 
 - Check that Wake-on-LAN is on in the firmware and for the network card. Many computers don't wake over Wi-Fi.
+- After **Shut down** in the Start menu of Windows with fast startup, Wake-on-LAN is off. [Turn fast startup off](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#wake-on-lan).
 - If Home Assistant runs in Docker, it needs host networking (`network_mode: host`) to send broadcasts to your network.
 - By default the packet is a broadcast in the network of Home Assistant, and routers don't pass it on. For a computer in another subnet, choose **Configure** at the integration entry and enter the broadcast address of that subnet, e.g. `192.0.2.255` for `192.0.2.0/24`. The router must forward directed broadcasts (UDP port 9), which most routers block by default.
 
