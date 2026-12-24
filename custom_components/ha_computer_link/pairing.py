@@ -12,7 +12,13 @@ from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_AGENT_ID, CONF_HOSTNAME, CONF_KEY_HASH, DOMAIN
+from .const import (
+    CONF_AGENT_ID,
+    CONF_BUTTON_ID,
+    CONF_HOSTNAME,
+    CONF_KEY_HASH,
+    DOMAIN,
+)
 from .systems import async_find_entry, async_set_systems, get_systems
 
 DATA_PAIRINGS: HassKey[set[Pairing]] = HassKey(DOMAIN)
@@ -156,12 +162,15 @@ def _async_set_key(
     }
     systems = get_systems(entry)
     ids = [system[CONF_AGENT_ID] for system in systems]
+    if all(CONF_KEY_HASH not in system for system in systems):
+        replace = entry.unique_id
     if computer.agent_id in ids:
         systems[ids.index(computer.agent_id)] |= new
-    elif all(CONF_KEY_HASH not in system for system in systems):
-        systems = [new]
     elif replace in ids:
-        systems[ids.index(replace)] = new
+        index = ids.index(replace)
+        if CONF_BUTTON_ID in systems[index]:
+            new[CONF_BUTTON_ID] = systems[index][CONF_BUTTON_ID]
+        systems[index] = new
     else:
         systems.append(new)
     async_set_systems(hass, entry, systems)

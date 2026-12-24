@@ -7,7 +7,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_AGENT_ID, CONF_HOSTNAME, CONF_KEY_HASH
+from .const import CONF_AGENT_ID, CONF_BOOT_ENTRY, CONF_HOSTNAME, CONF_KEY_HASH
 from .coordinator import AgentConfigEntry
 
 
@@ -24,9 +24,11 @@ async def async_get_config_entry_diagnostics(
         },
         {
             CONF_AGENT_ID,
+            CONF_BOOT_ENTRY,
             CONF_BROADCAST_ADDRESS,
             CONF_HOSTNAME,
             CONF_KEY_HASH,
             CONF_MAC,
+            "restart_targets",
         },
     )

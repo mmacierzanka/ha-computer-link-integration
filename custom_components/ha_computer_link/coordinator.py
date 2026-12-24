@@ -2,11 +2,13 @@
 
 import asyncio
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 import itertools
 import logging
+import re
 from typing import Any, override
 
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -29,6 +31,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
     CONF_AGENT_ID,
+    CONF_BOOT_ENTRY,
     CONF_HOSTNAME,
     CONF_KEY_HASH,
     CONF_OS,
@@ -46,10 +49,18 @@ from .notifications import (
 from .protocol import (
     CLOSE_PROTOCOL_ERROR,
     CLOSE_REPLACED,
+    HASH_PATTERN,
     ProtocolError,
     parse_message,
 )
-from .systems import async_remove_system, async_set_systems, get_systems, has_key
+from .systems import (
+    async_remove_system,
+    async_set_systems,
+    find_system,
+    get_systems,
+    has_key,
+    restart_names,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,6 +72,7 @@ RESULT_TIMEOUT = 10
 RESTART_EXTRA_TIME = 90
 # As when pairing.
 MAX_HOSTNAME = 64
+MAX_OTHER_SYSTEMS = 32
 
 COMMAND_ERRORS = {
     "blocked",
@@ -96,6 +108,8 @@ class AgentState:
     locked: bool | None = None  # None when there is nothing to lock.
     can_unlock: bool = False  # Whether the user allowed it on the computer.
     asleep: bool = False
+    # The agent_id of the systems that the running one can start.
+    restart_targets: tuple[str, ...] = ()
 
 
 class Connection:
@@ -106,6 +120,7 @@ class Connection:
         self.websocket = websocket
         self.key_hash = key_hash
         self.ready = False
+        self.hello: dict[str, Any] | None = None  # The last one sent.
         self.command_ids = itertools.count(1)
         # The result is None when the connection is lost.
         self.commands: dict[int, asyncio.Future[dict[str, Any] | None]] = {}
@@ -148,12 +163,13 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             return websocket
 
         connection = Connection(websocket, key_hash)
-        self.async_drop_connection(CLOSE_REPLACED, b"replaced")
+        self.async_drop_connection(CLOSE_REPLACED, self._replaced_reason(key_hash))
         self._connection = connection
         failed = False
         try:
             async with asyncio.timeout(STATUS_TIMEOUT) as deadline:
-                await websocket.send_str(json_dumps(self._hello()))
+                connection.hello = self._hello(key_hash)
+                await websocket.send_str(json_dumps(connection.hello))
                 while self._connection is connection:
                     message = await websocket.receive()
                     if message.type is WSMsgType.BINARY:
@@ -180,8 +196,21 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             await websocket.close(code=CLOSE_PROTOCOL_ERROR, message=b"protocol_error")
         return websocket
 
-    def _hello(self) -> dict[str, Any]:
-        """Return the first message."""
+    def _replaced_reason(self, key_hash: str) -> bytes:
+        """Tell the old connection which other system takes over, if it is another."""
+        system = find_system(self.config_entry, key_hash)
+        if (
+            system
+            and self._connection
+            and self._connection.key_hash != key_hash
+            and re.match(HASH_PATTERN, system[CONF_AGENT_ID])
+        ):
+            return f"replaced {system[CONF_AGENT_ID]}".encode()
+        return b"replaced"
+
+    def _hello(self, key_hash: str) -> dict[str, Any]:
+        """Return the first message for the system with this key."""
+        names = restart_names(self.config_entry)
         device = dr.async_get(self.hass).async_get_device_by_identifier(
             (DOMAIN, self.config_entry.entry_id), self.config_entry.entry_id
         )
@@ -189,7 +218,29 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             "type": "hello",
             "version": self._version,
             "device_path": f"/config/devices/device/{device.id}" if device else None,
+            "systems": [
+                {
+                    "agent_id": system[CONF_AGENT_ID],
+                    "name": names[system[CONF_AGENT_ID]],
+                    "boot_entry": system.get(CONF_BOOT_ENTRY),
+                }
+                for system in get_systems(self.config_entry)
+                if system[CONF_AGENT_ID] in names and system[CONF_KEY_HASH] != key_hash
+            ][:MAX_OTHER_SYSTEMS],
         }
+
+    async def async_entry_updated(
+        self, _hass: HomeAssistant, entry: AgentConfigEntry
+    ) -> None:
+        """Show the systems as they are now, also to the connected one."""
+        self.async_update_listeners()
+        connection = self._connection
+        if connection is None or not has_key(entry, connection.key_hash):
+            return
+        if (hello := self._hello(connection.key_hash)) != connection.hello:
+            connection.hello = hello
+            with suppress(ConnectionError):
+                await connection.websocket.send_str(json_dumps(hello))
 
     @callback
     def _async_handle_message(self, connection: Connection, text: str) -> None:
@@ -225,7 +276,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
     def _async_handle_status(
         self, connection: Connection, status: dict[str, Any]
     ) -> None:
-        """Show the new state and remember the names and the MAC address."""
+        """Show the new state and remember what is stored in the entry."""
         self._async_cancel_timer()
         self._async_cancel_startup()
         self._async_cancel_restart()
@@ -239,6 +290,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 version=status["version"],
                 locked=status["locked"],
                 can_unlock=status["can_unlock"],
+                restart_targets=tuple(status["restart_targets"]),
             )
         )
         entry = self.config_entry
@@ -246,9 +298,10 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         for system in systems:
             if system.get(CONF_KEY_HASH) == connection.key_hash:
                 system[CONF_HOSTNAME] = status["hostname"][:MAX_HOSTNAME]
-                system.pop(CONF_OS, None)
-                if "os" in status:
-                    system[CONF_OS] = status["os"]
+                for key in (CONF_OS, CONF_BOOT_ENTRY):
+                    system.pop(key, None)
+                    if value := status.get(key):
+                        system[key] = value
         async_set_systems(self.hass, entry, systems)
         if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
             self.hass.config_entries.async_update_entry(
@@ -340,6 +393,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 os=None,
                 locked=None,
                 can_unlock=False,
+                restart_targets=(),
             )
         )
 

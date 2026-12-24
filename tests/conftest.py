@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Generator
 from datetime import timedelta
+import re
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -192,6 +193,21 @@ def dual_boot(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry:
         },
     )
     return entry
+
+
+def stored(entry: MockConfigEntry) -> dict[str, Any]:
+    """Return the data of an entry without the random button_id of every system."""
+
+    def without_button(system: dict[str, Any]) -> dict[str, Any]:
+        assert re.fullmatch("[0-9a-f]{32}", system["button_id"])
+        return {key: value for key, value in system.items() if key != "button_id"}
+
+    data = without_button(entry.data)
+    if "more_systems" in data:
+        data["more_systems"] = [
+            without_button(system) for system in data["more_systems"]
+        ]
+    return data
 
 
 async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:

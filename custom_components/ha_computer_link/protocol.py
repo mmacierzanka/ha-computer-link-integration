@@ -13,6 +13,8 @@ VERSIONS = {1}
 VERSION_PATTERN = re.compile(r"ha-computer-link\.v([0-9]{1,9})")
 
 MAX_MESSAGE_SIZE = 32 * 1024
+# The form of an agent_id and of the ID of a boot entry.
+HASH_PATTERN = r"^[0-9a-f]{64}\Z"
 CLOSE_REPLACED = 4000
 CLOSE_PROTOCOL_ERROR = 4001
 
@@ -98,6 +100,14 @@ _MESSAGES = {
             "mac": probatio.Any(
                 None,
                 probatio.All(str, probatio.Match(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z")),
+            ),
+            # The rest is missing before 0.6.0.
+            probatio.Optional("boot_entry", default=None): probatio.Any(
+                None, probatio.All(str, probatio.Match(HASH_PATTERN))
+            ),
+            probatio.Optional("restart_targets", default=list): [str],
+            probatio.Optional("restart_into_error", default=None): probatio.Any(
+                None, _schema({"agent_id": str, "code": str, "message": str})
             ),
         }
     ),

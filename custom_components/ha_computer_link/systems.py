@@ -4,13 +4,17 @@ The first one is the unique ID and fields of the entry itself, as in 0.5.0, the 
 are in a list. Here all of them look the same.
 """
 
+from collections import Counter
 from collections.abc import Iterable
+import secrets
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from .const import (
     CONF_AGENT_ID,
+    CONF_BOOT_ENTRY,
+    CONF_BUTTON_ID,
     CONF_HOSTNAME,
     CONF_KEY_HASH,
     CONF_MORE_SYSTEMS,
@@ -20,7 +24,13 @@ from .const import (
 
 type System = dict[str, str]
 
-FIRST_SYSTEM = (CONF_KEY_HASH, CONF_HOSTNAME, CONF_OS)
+FIRST_SYSTEM = (
+    CONF_KEY_HASH,
+    CONF_HOSTNAME,
+    CONF_OS,
+    CONF_BOOT_ENTRY,
+    CONF_BUTTON_ID,
+)
 
 
 def get_systems(entry: ConfigEntry) -> list[System]:
@@ -32,9 +42,21 @@ def get_systems(entry: ConfigEntry) -> list[System]:
     ]
 
 
+def find_system(entry: ConfigEntry, key_hash: str) -> System | None:
+    """Return a copy of the system that the key belongs to."""
+    return next(
+        (
+            system
+            for system in get_systems(entry)
+            if system.get(CONF_KEY_HASH) == key_hash
+        ),
+        None,
+    )
+
+
 def has_key(entry: ConfigEntry, key_hash: str) -> bool:
     """Return whether the key belongs to a system of this entry."""
-    return any(system.get(CONF_KEY_HASH) == key_hash for system in get_systems(entry))
+    return find_system(entry, key_hash) is not None
 
 
 @callback
@@ -71,12 +93,31 @@ def system_names(entry: ConfigEntry) -> dict[str, str]:
     return names
 
 
+def restart_names(entry: ConfigEntry) -> dict[str, str]:
+    """Return the shorter names used for a restart into a system, by its agent_id.
+
+    Empty when there is only one system.
+    """
+    names = system_names(entry)
+    if len(names) < 2:
+        return {}
+    count = Counter(system.get(CONF_OS) for system in get_systems(entry))
+    return names | {
+        system[CONF_AGENT_ID]: system[CONF_OS]
+        for system in get_systems(entry)
+        if CONF_OS in system and count[system[CONF_OS]] == 1
+    }
+
+
 @callback
 def async_set_systems(
     hass: HomeAssistant, entry: ConfigEntry, systems: Iterable[System]
 ) -> None:
     """Store all systems in one change and disconnect one that lost its key."""
+    systems = list(systems)
     first, *more = systems
+    for system in systems:
+        system.setdefault(CONF_BUTTON_ID, secrets.token_hex(16))
     data = {
         key: value
         for key, value in entry.data.items()

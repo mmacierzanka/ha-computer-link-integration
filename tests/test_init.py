@@ -39,6 +39,7 @@ from .conftest import (
     FakeAgent,
     pass_time,
     setup,
+    stored,
 )
 
 SWITCH = "switch.my_pc"
@@ -113,6 +114,7 @@ async def test_hello(
         "type": "hello",
         "version": "0.5.0",
         "device_path": f"/config/devices/device/{device.id}",
+        "systems": [],
     }
     assert _states(hass) == UNKNOWN
 
@@ -714,6 +716,12 @@ async def test_second_connection_without_status(
         {"mac": ""},
         {"mac": "AA:BB:CC:DD:EE:FF"},
         {"mac": f"{MAC}\n"},
+        {"boot_entry": ""},
+        {"boot_entry": "A" * 64},
+        {"restart_targets": None},
+        {"restart_targets": [1]},
+        {"restart_into_error": {}},
+        {"restart_into_error": {"agent_id": AGENT_ID, "code": "internal"}},
     ],
 )
 async def test_protocol_error(
@@ -1181,7 +1189,7 @@ async def test_other_system_connects(
     old = await agent.connect(at=AT, os="Debian GNU/Linux")
     await agent.connect(WINDOWS_KEY, os="Windows")
     message = await old.receive(timeout=1)
-    assert (message.data, message.extra) == (4000, "replaced")
+    assert (message.data, message.extra) == (4000, f"replaced {WINDOWS_ID}")
     assert _states(hass) == ON
     assert hass.states.get(SYSTEM).state == "Windows"
     call = _act(hass, "off")
@@ -1237,13 +1245,13 @@ async def test_names_from_status(
         "hostname": "x" * 64,
         "os": "Windows",
     }
-    assert dual_loaded.data == {**linux, "more_systems": [windows]}
+    assert stored(dual_loaded) == {**linux, "more_systems": [windows]}
 
     # An agent that doesn't send its system.
     await agent.connect(hostname="renamed", mac=None)
     del linux["os"]
     linux["hostname"] = "renamed"
-    assert dual_loaded.data == {**linux, "more_systems": [windows]}
+    assert stored(dual_loaded) == {**linux, "more_systems": [windows]}
     assert dual_loaded.unique_id == AGENT_ID
 
 
@@ -1251,9 +1259,9 @@ async def test_entry_from_before_systems(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
     """There is no migration, the names come with the first status."""
-    assert loaded.data == {"key_hash": hash_key(KEY), "mac": MAC}
+    assert stored(loaded) == {"key_hash": hash_key(KEY), "mac": MAC}
     await agent.connect(os="Debian GNU/Linux")
-    assert loaded.data == {
+    assert stored(loaded) == {
         "key_hash": hash_key(KEY),
         "mac": MAC,
         "hostname": "my-pc",
@@ -1285,7 +1293,7 @@ async def test_unpaired_system(
     await agent.bye("unpaired")
     await hass.async_block_till_done()
     assert dual_loaded.unique_id == left
-    assert dual_loaded.data == {"hostname": "my-pc", "mac": MAC}
+    assert stored(dual_loaded) == {"hostname": "my-pc", "mac": MAC}
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["step_id"] == "reauth_confirm"
 
