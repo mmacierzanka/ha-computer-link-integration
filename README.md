@@ -89,7 +89,7 @@ A computer with several operating systems, of which one runs at a time, can be o
 
 #### Restarting into another system
 
-An entry with several systems has a button **Restart into …** for each of them. It restarts the computer straight into that system, after the same countdown as **Restart**. On the computer this needs:
+An entry with several systems has a button **Restart into …** for each of them, once the system has connected with version 0.5.0 of the program or newer. It restarts the computer straight into that system, after the same countdown as **Restart**. On the computer this needs:
 
 - firmware with UEFI. It doesn't work on a computer that starts in the BIOS mode.
 - version 0.6.0 of the program in the system you restart from.
@@ -99,7 +99,7 @@ A button is available only when the system that runs now can start its system, s
 
 If the restart doesn't come at the end of the countdown, the computer stays on and a repair issue under **Settings** tells the reason.
 
-The entity ID of a button stays when the system is renamed or reinstalled. After a reinstallation choose its boot entry again. A system that you have just added gets its button before its name is known, so the entity ID contains the host name instead, e.g. `button.my_pc_restart_into_my_pc`. You can change it in the settings of the entity.
+The entity ID of a button stays when the system is renamed or reinstalled. After a reinstallation choose its boot entry again.
 
 ## Entities
 

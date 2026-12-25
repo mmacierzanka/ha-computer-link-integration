@@ -226,7 +226,10 @@ async def test_equal_names(
     await setup(hass, dual_boot)
     names = [f"my-pc ({LINUX})", "Windows", f"my-pc ({LINUX}) 2", "my-pc"]
     buttons = _buttons(hass, dual_boot)
-    assert sorted(buttons.values()) == sorted(f"Restart into {name}" for name in names)
+    # The last one has no button, because its operating system isn't known.
+    assert sorted(buttons.values()) == sorted(
+        f"Restart into {name}" for name in names[:3]
+    )
     await agent.open()
     assert [system["name"] for system in agent.hello["systems"]] == names[1:]
 
@@ -254,14 +257,14 @@ async def test_add_and_remove(
     await hass.async_block_till_done()
     system = {"agent_id": NEW_ID, "name": "laptop", "boot_entry": None}
     assert (await websocket.receive_json(timeout=1))["systems"] == [system]
-    # Its operating system isn't known yet. The entity ID stays afterwards.
-    new = "button.my_pc_restart_into_laptop"
-    assert _buttons(hass, entry) == {
-        INTO_LINUX: f"Restart into {LINUX}",
-        new: "Restart into laptop",
-    }
-    await agent.connect(key, os="Windows", restart_targets=[AGENT_ID])
-    assert _buttons(hass, entry)[new] == "Restart into Windows"
+    # The entity ID stays for good, so its button waits for the operating system.
+    linux = {INTO_LINUX: f"Restart into {LINUX}"}
+    assert _buttons(hass, entry) == linux
+    await agent.connect(key)  # An agent that doesn't send it.
+    assert _buttons(hass, entry) == linux
+    await agent.status(os="Windows", restart_targets=[AGENT_ID])
+    await hass.async_block_till_done()
+    assert _buttons(hass, entry) == {**linux, INTO_WINDOWS: "Restart into Windows"}
     assert hass.states.get(INTO_LINUX).state == "unknown"
 
     await agent.bye("unpaired")
@@ -313,10 +316,17 @@ async def test_reinstalled(
     await agent.connect(WINDOWS_KEY, os="Windows", boot_entry=BOOT_ENTRY)
     code = await _new_code(hass, loaded, "pair_again", system=replaced)
     key = await agent.pair(code, agent_id=NEW_ID)
-    await agent.connect(key, os="Fedora Linux")
-
     first = replaced == AGENT_ID
     old, stays = (INTO_LINUX, INTO_WINDOWS) if first else (INTO_WINDOWS, INTO_LINUX)
+    # The operating system isn't known now, also after another setup.
+    for _ in range(2):
+        buttons = _buttons(hass, loaded)
+        assert set(buttons) == {old, stays}
+        assert buttons[old] == "Restart into my-pc"
+        await hass.config_entries.async_reload(loaded.entry_id)
+        await hass.async_block_till_done()
+    await agent.connect(key, os="Fedora Linux")
+
     buttons = _buttons(hass, loaded)
     assert set(buttons) == {old, stays}
     assert buttons[old] == "Restart into Fedora Linux"

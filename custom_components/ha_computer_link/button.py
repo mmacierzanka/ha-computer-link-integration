@@ -5,11 +5,12 @@ import logging
 from typing import override
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_AGENT_ID, CONF_BUTTON_ID
+from .const import CONF_AGENT_ID, CONF_BUTTON_ID, CONF_OS, DOMAIN
 from .coordinator import AgentConfigEntry, AgentCoordinator
 from .entity import AgentEntity
 from .systems import get_systems, restart_names
@@ -42,9 +43,17 @@ async def async_setup_entry(
         """Add the buttons of new systems and remove those of the systems gone."""
         names = restart_names(entry)
         buttons = [
-            RestartIntoButton(coordinator, system[CONF_BUTTON_ID])
+            button
             for system in get_systems(entry)
             if system[CONF_AGENT_ID] in names
+            and (button := RestartIntoButton(coordinator, system[CONF_BUTTON_ID]))
+            # The entity ID comes from the first name and stays, so wait for the os.
+            and (
+                CONF_OS in system
+                or registry.async_get_entity_id(
+                    Platform.BUTTON, DOMAIN, button.unique_id
+                )
+            )
         ]
         unique_ids = {button.unique_id for button in buttons}
         for old in er.async_entries_for_config_entry(registry, entry.entry_id):

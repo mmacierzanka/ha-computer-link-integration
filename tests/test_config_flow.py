@@ -791,9 +791,8 @@ async def test_pairing_table(
     assert dual_boot.runtime_data is coordinator
     assert dual_boot.title == "my-pc"
     assert dual_boot.data["mac"] == MAC
-    # Only a new system has a new button.
-    assert before.items() <= entities().items()
-    assert len(entities()) - len(before) == len(expected) - 2
+    # A new system has no button until its operating system is known.
+    assert entities() == before
 
 
 @pytest.mark.parametrize("step", ["pair_again", "add_system", "reauth"])
