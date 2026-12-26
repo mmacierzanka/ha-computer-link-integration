@@ -1,7 +1,7 @@
 """Tests for pairing and the config flows."""
 
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -132,6 +132,50 @@ async def test_add(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert await _error(agent, code=code.replace("-", "")) == (403, "invalid_code")
     await agent.connect(key)
     assert hass.states.get("switch.my_pc").state == "on"
+
+
+@pytest.mark.parametrize(
+    ("local_ip", "internal", "external", "expected"),
+    [
+        ("127.0.0.1", None, None, "http://homeassistant.local:8123"),
+        ("192.0.2.1", None, None, "http://192.0.2.1:8123"),
+        ("192.0.2.1", "http://ha.example.com", None, "http://ha.example.com"),
+        (
+            "192.0.2.1",
+            "http://ha.example.com:8123",
+            "https://ha.example.com",
+            "https://ha.example.com",
+        ),
+        ("192.0.2.1", "https://192.0.2.1:8123", None, "https://192.0.2.1:8123"),
+    ],
+)
+async def test_example_address(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    local_ip: str,
+    internal: str | None,
+    external: str | None,
+    expected: str,
+) -> None:
+    """The step shows an address of this Home Assistant, preferably a safe one."""
+    hass.config.api.local_ip = local_ip
+    hass.config.internal_url = internal
+    hass.config.external_url = external
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["description_placeholders"]["example"] == expected
+
+
+async def test_control_characters_in_the_host_name(
+    hass: HomeAssistant, agent: FakeAgent
+) -> None:
+    """They get neither into the entry nor into its title."""
+    flow_id, code = await _add(hass)
+    await agent.pair(code, hostname="\x00my\n-\x1b\x7f\x9fpc")
+    result = await _browser(hass, flow_id)
+    assert result["title"] == "my-pc"
+    assert result["data"]["hostname"] == "my-pc"
 
 
 async def test_add_without_the_browser(hass: HomeAssistant, agent: FakeAgent) -> None:
@@ -296,6 +340,7 @@ async def test_closed_flow_has_no_code(hass: HomeAssistant, agent: FakeAgent) ->
         {"agent_id": "x" * 65},
         {"hostname": ""},
         {"hostname": "x" * 65},
+        {"hostname": "\x00\n\x7f\x9f"},
         {"hostname": ["my-pc"]},
         {"protocols": PROTOCOL},
         {"protocols": [1]},
@@ -335,6 +380,28 @@ async def test_invalid_body(
     )
     assert response.status == 400
     assert (await response.json())["error"]["code"] == "invalid_request"
+
+
+async def test_unfinished_body(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """A body that doesn't arrive in time is a malformed request."""
+    _, code = await _add(hass)
+    finish = asyncio.Event()
+
+    async def body() -> AsyncGenerator[bytes]:
+        yield b"{"
+        await finish.wait()
+
+    with patch("custom_components.ha_computer_link.views.PAIR_REQUEST_TIMEOUT", 0.1):
+        async with asyncio.timeout(5):
+            response = await agent.client.post(
+                f"/api/{DOMAIN}/pair",
+                data=body(),
+                headers={"Content-Type": "application/json"},
+            )
+    assert response.status == 400
+    assert (await response.json())["error"]["code"] == "invalid_request"
+    finish.set()
+    await agent.pair(code)
 
 
 async def test_broken_compression(hass: HomeAssistant, agent: FakeAgent) -> None:
@@ -401,6 +468,30 @@ async def test_too_many_attempts(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
+async def test_wrong_codes_are_logged(
+    hass: HomeAssistant, agent: FakeAgent, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log has the sender, never the code, and can't be flooded."""
+
+    def warnings() -> list[str]:
+        return [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "custom_components.ha_computer_link.pairing"
+        ]
+
+    flow_id, code = await _add(hass)
+    wrong = _wrong(code)
+    for _ in range(7):
+        await _error(agent, code=wrong)
+    assert warnings() == ["Wrong pairing code from 127.0.0.1"] * 5
+    assert wrong not in caplog.text
+
+    hass.config_entries.flow.async_abort(flow_id)
+    await _error(agent, code=wrong)
+    assert len(warnings()) == 5
+
+
 async def test_reason_waits_for_the_browser(
     hass: HomeAssistant, agent: FakeAgent
 ) -> None:
@@ -444,17 +535,65 @@ async def test_expired(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert result["reason"] == "code_expired"
 
 
-async def test_add_known_computer(
+@pytest.mark.parametrize("agent_id", [AGENT_ID, WINDOWS_ID])
+@pytest.mark.parametrize("disabled", [False, True])
+async def test_add_paired_computer(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    dual_boot: MockConfigEntry,
+    agent_id: str,
+    disabled: bool,
+) -> None:
+    """A code for a new computer can't take over a system that has a key."""
+    await setup(hass, dual_boot)
+    if disabled:
+        await hass.config_entries.async_set_disabled_by(
+            dual_boot.entry_id, ConfigEntryDisabler.USER
+        )
+    else:
+        await agent.connect()
+    before = dict(dual_boot.data)
+
+    flow_id, code = await _add(hass)
+    for _ in range(5):
+        assert await _error(agent, code=code.replace("-", ""), agent_id=agent_id) == (
+            409,
+            "already_paired",
+        )
+    assert dual_boot.data == before
+    if not disabled:
+        await agent.status()
+        assert dual_boot.runtime_data.is_ready
+
+    # Neither used up nor counted as a wrong code.
+    await agent.pair(code, agent_id=NEW_ID)
+    result = await _browser(hass, flow_id)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == NEW_ID
+
+
+async def test_add_removed_system(
+    hass: HomeAssistant, agent: FakeAgent, dual_boot: MockConfigEntry
+) -> None:
+    """A system disconnected on the computer has left the entry and gets its own."""
+    await setup(hass, dual_boot)
+    await agent.connect(WINDOWS_KEY)
+    await agent.bye("unpaired")
+    flow_id, code = await _add(hass)
+    await agent.pair(code, agent_id=WINDOWS_ID)
+    result = await _browser(hass, flow_id)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert _agent_ids(dual_boot) == [AGENT_ID]
+
+
+async def test_add_disconnected_computer(
     hass: HomeAssistant, agent: FakeAgent, entry: MockConfigEntry
 ) -> None:
-    """The entry gets a new key and keeps everything else."""
-    await setup(hass, entry)
-    websocket = await agent.connect()
+    """The entry without a key gets a new one and keeps everything else."""
+    await _unpair(hass, agent, entry)
 
     flow_id, code = await _add(hass)
     key = await agent.pair(code, hostname="renamed")
-    assert (await websocket.receive(timeout=1)).data == 1001
-    assert await agent.refused(KEY) == (401, "invalid_key")
     assert stored(entry) == {
         "key_hash": hash_key(key),
         "hostname": "renamed",
@@ -726,8 +865,6 @@ async def test_menu(
         ("add_system", None, NEW_ID, [AGENT_ID, WINDOWS_ID, NEW_ID]),
         ("add_system", None, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
         ("add_system", None, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
-        (None, None, AGENT_ID, [AGENT_ID, WINDOWS_ID]),
-        (None, None, WINDOWS_ID, [AGENT_ID, WINDOWS_ID]),
     ],
 )
 @pytest.mark.parametrize("connected", [KEY, WINDOWS_KEY])
@@ -735,7 +872,7 @@ async def test_pairing_table(
     hass: HomeAssistant,
     agent: FakeAgent,
     dual_boot: MockConfigEntry,
-    step: str | None,
+    step: str,
     chosen: str | None,
     agent_id: str,
     expected: list[str],
@@ -753,14 +890,11 @@ async def test_pairing_table(
     coordinator = dual_boot.runtime_data
     websocket = await agent.connect(connected)
 
-    if step is None:
-        flow_id, code = await _add(hass)
-    else:
-        result = await _menu(hass, dual_boot, step)
-        if chosen:
-            assert list(_choices(result)) == [AGENT_ID, WINDOWS_ID]
-            result = await _configure(hass, result, system=chosen)
-        flow_id, code = _shown_code(result)
+    result = await _menu(hass, dual_boot, step)
+    if chosen:
+        assert list(_choices(result)) == [AGENT_ID, WINDOWS_ID]
+        result = await _configure(hass, result, system=chosen)
+    flow_id, code = _shown_code(result)
     key = await agent.pair(code, agent_id=agent_id, hostname="paired")
 
     assert _agent_ids(dual_boot) == expected
@@ -782,11 +916,7 @@ async def test_pairing_table(
     assert coordinator.is_ready
 
     result = await _browser(hass, flow_id)
-    if step is None:
-        assert result["reason"] == "paired_again"
-        assert result["description_placeholders"] == {"name": "my-pc"}
-    else:
-        assert result["reason"] == "reconfigure_successful"
+    assert result["reason"] == "reconfigure_successful"
     assert hass.config_entries.async_entries(DOMAIN) == [dual_boot]
     assert dual_boot.runtime_data is coordinator
     assert dual_boot.title == "my-pc"

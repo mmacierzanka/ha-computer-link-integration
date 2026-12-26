@@ -71,8 +71,6 @@ STATUS_TIMEOUT = 10
 RESULT_TIMEOUT = 10
 # How long systemd lets a service stop by default.
 RESTART_EXTRA_TIME = 90
-# As when pairing.
-MAX_HOSTNAME = 64
 MAX_OTHER_SYSTEMS = 32
 
 COMMAND_ERRORS = {
@@ -324,7 +322,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         systems = get_systems(entry)
         for system in systems:
             if system.get(CONF_KEY_HASH) == connection.key_hash:
-                system[CONF_HOSTNAME] = status["hostname"][:MAX_HOSTNAME]
+                system[CONF_HOSTNAME] = status["hostname"]
                 for key in (CONF_OS, CONF_BOOT_ENTRY):
                     system.pop(key, None)
                     if value := status.get(key):

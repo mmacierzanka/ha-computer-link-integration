@@ -15,6 +15,9 @@ VERSION_PATTERN = re.compile(r"ha-computer-link\.v([0-9]{1,9})")
 MAX_MESSAGE_SIZE = 32 * 1024
 # The form of an agent_id and of the ID of a boot entry.
 HASH_PATTERN = r"^[0-9a-f]{64}\Z"
+MAX_HOSTNAME = 64
+MAX_RESTART_TARGETS = 64
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 CLOSE_REPLACED = 4000
 CLOSE_PROTOCOL_ERROR = 4001
 
@@ -61,9 +64,21 @@ def _schema(fields: dict[str, Any]) -> probatio.Schema:
     return probatio.Schema(fields, required=True, extra=probatio.ALLOW_EXTRA)
 
 
-_NAME = probatio.All(str, probatio.Length(min=1, max=64))
+def _without_control_characters(value: str) -> str:
+    return _CONTROL_CHARACTERS.sub("", value)
+
+
 PAIR_REQUEST = _schema(
-    {"code": str, "agent_id": _NAME, "hostname": _NAME, "protocols": [str]}
+    {
+        "code": str,
+        "agent_id": probatio.All(str, probatio.Length(min=1, max=64)),
+        "hostname": probatio.All(
+            str,
+            _without_control_characters,
+            probatio.Length(min=1, max=MAX_HOSTNAME),
+        ),
+        "protocols": [str],
+    }
 )
 
 
@@ -80,9 +95,16 @@ _MESSAGES = {
         {
             "time": _utc,
             "version": str,
-            "hostname": str,
+            # Cut, not refused: the agent would only connect again with the same name.
+            "hostname": probatio.All(
+                str,
+                _without_control_characters,
+                lambda hostname: hostname[:MAX_HOSTNAME],
+            ),
             # Missing before 0.5.0.
-            probatio.Optional("os"): probatio.All(str, probatio.Length(min=1, max=100)),
+            probatio.Optional("os"): probatio.All(
+                str, _without_control_characters, probatio.Length(min=1, max=100)
+            ),
             "shutdown": probatio.Any(
                 None,
                 _schema(
@@ -105,7 +127,10 @@ _MESSAGES = {
             probatio.Optional("boot_entry", default=None): probatio.Any(
                 None, probatio.All(str, probatio.Match(HASH_PATTERN))
             ),
-            probatio.Optional("restart_targets", default=list): [str],
+            probatio.Optional("restart_targets", default=list): probatio.All(
+                [probatio.All(str, probatio.Match(HASH_PATTERN))],
+                probatio.Length(max=MAX_RESTART_TARGETS),
+            ),
             probatio.Optional("restart_into_error", default=None): probatio.Any(
                 None, _schema({"agent_id": str, "code": str, "message": str})
             ),

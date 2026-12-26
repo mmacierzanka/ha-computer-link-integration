@@ -27,6 +27,7 @@ from .protocol import MAX_MESSAGE_SIZE, PAIR_REQUEST, VersionError, common_versi
 from .systems import has_key
 
 MAX_PAIR_REQUEST_SIZE = 4 * 1024
+PAIR_REQUEST_TIMEOUT = 10
 HEARTBEAT = 15
 VERSION_MESSAGES = {
     "agent_outdated": "The program on the computer is too old",
@@ -69,7 +70,12 @@ class PairView(HomeAssistantView):
         """Pair a computer."""
         try:
             data = await self._async_read(request)
-        except ValueError, probatio.Invalid, web.RequestPayloadError:
+        except (
+            ValueError,
+            TimeoutError,
+            probatio.Invalid,
+            web.RequestPayloadError,
+        ):
             return _error(
                 HTTPStatus.BAD_REQUEST, "invalid_request", "Invalid pairing request"
             )
@@ -79,7 +85,11 @@ class PairView(HomeAssistantView):
             return _version_error(err)
         try:
             key = async_pair(
-                request.app[KEY_HASS], data["code"], data["agent_id"], data["hostname"]
+                request.app[KEY_HASS],
+                data["code"],
+                data["agent_id"],
+                data["hostname"],
+                request.remote,
             )
         except InvalidCode:
             return _error(
@@ -89,7 +99,8 @@ class PairView(HomeAssistantView):
             return _error(
                 HTTPStatus.CONFLICT,
                 "already_paired",
-                "This computer has its own entry, the code is for another one",
+                "This computer is already in Home Assistant, pair it again with "
+                "Reconfigure in the menu of its entry",
             )
         return self.json({"key": key})
 
@@ -98,7 +109,8 @@ class PairView(HomeAssistantView):
         if request.content_type != CONTENT_TYPE_JSON:
             raise ValueError("Not JSON")
         try:
-            await request.content.readexactly(MAX_PAIR_REQUEST_SIZE + 1)
+            async with asyncio.timeout(PAIR_REQUEST_TIMEOUT):
+                await request.content.readexactly(MAX_PAIR_REQUEST_SIZE + 1)
         except asyncio.IncompleteReadError as err:
             return PAIR_REQUEST(json_loads_object(err.partial))
         raise ValueError("Too large")

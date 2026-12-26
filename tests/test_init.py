@@ -707,6 +707,7 @@ async def test_second_connection_without_status(
         {"os": None},
         {"os": ""},
         {"os": "x" * 101},
+        {"os": "\x00\x9f"},
         '{"type": "notification_action", "id": "x"}',
         '{"type": "notification_action", "id": 1, "action": "x"}',
         {"locked": 1},
@@ -720,6 +721,9 @@ async def test_second_connection_without_status(
         {"boot_entry": "A" * 64},
         {"restart_targets": None},
         {"restart_targets": [1]},
+        {"restart_targets": ["x"]},
+        {"restart_targets": [WINDOWS_ID, f"{WINDOWS_ID}\n"]},
+        {"restart_targets": [WINDOWS_ID] * 65},
         {"restart_into_error": {}},
         {"restart_into_error": {"agent_id": AGENT_ID, "code": "internal"}},
     ],
@@ -1254,6 +1258,19 @@ async def test_names_from_status(
     linux["hostname"] = "renamed"
     assert stored(dual_loaded) == {**linux, "more_systems": [windows]}
     assert dual_loaded.unique_id == AGENT_ID
+
+
+async def test_control_characters_in_status(
+    hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
+) -> None:
+    """They are removed from the names before the length counts."""
+    await agent.connect(hostname="\x00my\n-\x7f\x9f" + "ą" * 100, os="\x1b" + "x" * 100)
+    assert loaded.data["hostname"] == "my-" + "ą" * 61
+    assert loaded.data["os"] == "x" * 100
+
+    await agent.status(hostname="\n", restart_targets=[WINDOWS_ID] * 64)
+    assert loaded.data["hostname"] == ""
+    assert loaded.runtime_data.is_ready
 
 
 async def test_entry_from_before_systems(
