@@ -519,6 +519,70 @@ async def test_failures(
     assert "rivate" not in warning
 
 
+async def test_notifications_disabled(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    loaded: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Disabled notifications don't fail, don't warn and aren't remembered."""
+    caplog.set_level(logging.INFO)
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "all_devices": {
+                    "sequence": [
+                        {
+                            "action": f"notify.{ACTION}",
+                            "data": {
+                                "message": "Text",
+                                "data": {"actions": [OPEN]},
+                            },
+                        },
+                        {"event": "next_device"},
+                    ]
+                }
+            }
+        },
+    )
+    next_events = async_capture_events(hass, "next_device")
+    answer_events = async_capture_events(hass, EVENT)
+    await agent.connect()
+
+    await hass.services.async_call("script", "all_devices", blocking=True)
+    assert len(next_events) == 1
+    command = await agent.command()
+    await agent.answer(
+        command,
+        {"code": "notifications_disabled", "message": "Notifications are disabled"},
+    )
+    await agent.settle()
+    await hass.async_block_till_done()
+    assert not _warnings(caplog)
+
+    await hass.services.async_call(
+        "notify",
+        "send_message",
+        {"entity_id": "notify.my_pc_notifications", "message": "Text"},
+        blocking=True,
+    )
+    entity_command = await agent.command()
+    await agent.answer(
+        entity_command,
+        {"code": "notifications_disabled", "message": "Notifications are disabled"},
+    )
+    await agent.settle()
+    await hass.async_block_till_done()
+    assert not _warnings(caplog)
+
+    await agent.send(
+        type="notification_action", id=command["notification"]["id"], action="OPEN"
+    )
+    assert not answer_events
+
+
 async def test_answer(
     hass: HomeAssistant, agent: FakeAgent, loaded: MockConfigEntry
 ) -> None:
