@@ -93,7 +93,7 @@ An entry with several systems has a button **Restart into …** for each of them
 
 - firmware with UEFI. It doesn't work on a computer that starts in the BIOS mode.
 - version 0.6.0 of the program in the system you restart from.
-- a chosen boot entry. In the system you restart from, open the HA Computer Link settings and choose the boot entry of the other system in the tab **Systems**. Do the same in the other system if you want to come back this way.
+- a chosen boot entry. In the system you restart from, open the HA Computer Link settings and choose the boot entry of the other system in the tab **Other systems**. Do the same in the other system if you want to come back this way.
 
 A button is available only when the system that runs now can start its system, so the button of the running system never is. The usual order of starting doesn't change, only the next start does.
 

@@ -149,11 +149,11 @@
     },
     "restart_into_boot_next_failed": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
-      "description": "Komputer nie mógł ustawić wpisu rozruchowego tego systemu, więc pozostał włączony. Powód: `{message}`\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** ponownie wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
+      "description": "Komputer nie mógł ustawić wpisu rozruchowego tego systemu, więc pozostał włączony. Powód: `{message}`\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Inne systemy** ponownie wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
     },
     "restart_into_no_boot_entry": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
-      "description": "Komputer pozostał włączony, bo nie wybrano na nim wpisu rozruchowego tego systemu albo wybrany już nie istnieje.\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Systemy** wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
+      "description": "Komputer pozostał włączony, bo nie wybrano na nim wpisu rozruchowego tego systemu albo wybrany już nie istnieje.\n\nOtwórz na komputerze ustawienia HA Computer Link, w zakładce **Inne systemy** wybierz wpis rozruchowy tego systemu i powtórz uruchomienie."
     },
     "restart_into_failed": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
@@ -198,7 +198,7 @@
       "message": "Komputer nie mógł pokazać powiadomienia: {message}"
     },
     "no_boot_entry": {
-      "message": "Na komputerze nie wybrano wpisu rozruchowego tego systemu albo wybrany już nie istnieje. Otwórz na komputerze ustawienia HA Computer Link i wybierz wpis w zakładce Systemy."
+      "message": "Na komputerze nie wybrano wpisu rozruchowego tego systemu albo wybrany już nie istnieje. Otwórz na komputerze ustawienia HA Computer Link i wybierz wpis w zakładce Inne systemy."
     },
     "command_failed": {
       "message": "Komputer odrzucił polecenie: {message}"

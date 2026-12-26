@@ -876,7 +876,7 @@ async def test_no_result(
         ("unlock_not_allowed", "unlock_not_allowed", "Make sure that the option"),
         ("unlock_unconfirmed", "unlock_unconfirmed", "may be locked or not"),
         ("not_shown", "not_shown", "the reason"),
-        ("no_boot_entry", "no_boot_entry", "tab Systems"),
+        ("no_boot_entry", "no_boot_entry", "tab Other systems"),
         ("added_later", "command_failed", "the reason"),
     ],
 )
