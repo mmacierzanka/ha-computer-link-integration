@@ -80,6 +80,9 @@
       },
       "restart": {
         "name": "Restart"
+      },
+      "restart_into": {
+        "name": "Restart into {system}"
       }
     },
     "lock": {
@@ -139,6 +142,22 @@
     "integration_outdated": {
       "title": "Update the HA Computer Link integration",
       "description": "The program on {name} is newer than this version of the integration, so the computer can't connect. Update the HA Computer Link integration and restart Home Assistant."
+    },
+    "restart_into_blocked": {
+      "title": "{name}: restarting into {system} failed",
+      "description": "Another program on the computer was blocking the restart, for example a system update. The computer stayed on. Try again later."
+    },
+    "restart_into_boot_next_failed": {
+      "title": "{name}: restarting into {system} failed",
+      "description": "The computer couldn't set the boot entry of this system, so it stayed on. The reason: `{message}`\n\nOpen the HA Computer Link settings on the computer, choose the boot entry of this system again in the tab **Systems**, and repeat the restart."
+    },
+    "restart_into_no_boot_entry": {
+      "title": "{name}: restarting into {system} failed",
+      "description": "The computer stayed on, because no boot entry is chosen on it for this system, or the chosen one no longer exists.\n\nOpen the HA Computer Link settings on the computer, choose the boot entry of this system in the tab **Systems**, and repeat the restart."
+    },
+    "restart_into_failed": {
+      "title": "{name}: restarting into {system} failed",
+      "description": "The computer stayed on. The reason: `{message}`\n\nRepeat the restart."
     }
   },
   "exceptions": {
@@ -177,6 +196,9 @@
     },
     "not_shown": {
       "message": "The computer couldn't show the notification: {message}"
+    },
+    "no_boot_entry": {
+      "message": "No boot entry is chosen for this system on the computer, or the chosen one no longer exists. Open the HA Computer Link settings on the computer and choose the entry in the tab Systems."
     },
     "command_failed": {
       "message": "The computer refused the command: {message}"

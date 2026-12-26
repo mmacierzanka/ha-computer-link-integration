@@ -42,6 +42,7 @@ from .conftest import (
     FakeAgent,
     pass_time,
     setup,
+    stored,
 )
 
 OTHER_ID = "0" * 64
@@ -454,7 +455,7 @@ async def test_add_known_computer(
     key = await agent.pair(code, hostname="renamed")
     assert (await websocket.receive(timeout=1)).data == 1001
     assert await agent.refused(KEY) == (401, "invalid_key")
-    assert entry.data == {
+    assert stored(entry) == {
         "key_hash": hash_key(key),
         "hostname": "renamed",
         "mac": MAC,
@@ -483,7 +484,7 @@ async def test_two_codes_for_one_computer(
         await _browser(hass, first)
     await _browser(hass, second)
     [entry] = hass.config_entries.async_entries(DOMAIN)
-    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc"}
+    assert stored(entry) == {"key_hash": hash_key(key), "hostname": "my-pc"}
 
 
 @pytest.mark.parametrize("agent_id", [AGENT_ID, "1" * 64])
@@ -505,7 +506,7 @@ async def test_reconfigure(
     key = await agent.pair(code, agent_id=agent_id)
     assert (await websocket.receive(timeout=1)).data == 1001
     assert entry.unique_id == agent_id
-    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
+    assert stored(entry) == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
     await agent.connect(key)
 
     if browser:
@@ -547,7 +548,7 @@ async def test_reconfigure_another_computer(
             "already_paired",
         )
     assert entry.data["key_hash"] == hash_key(KEY)
-    assert other.data == {"key_hash": "other"}
+    assert stored(other) == {"key_hash": "other"}
     # Neither used up nor counted as a wrong code.
     await agent.pair(code)
 
@@ -620,7 +621,7 @@ async def test_reauth(
     key = await agent.pair(code)
     result = await _browser(hass, flow_id)
     assert result["reason"] == "reauth_successful"
-    assert entry.data == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
+    assert stored(entry) == {"key_hash": hash_key(key), "hostname": "my-pc", "mac": MAC}
     assert not ir.async_get(hass).issues
     await agent.connect(key)
 
@@ -701,8 +702,8 @@ async def test_menu(
 ) -> None:
     """A system can be removed only when there are several."""
     await setup(hass, entry)
-    # Nothing is written before the computer or the user does something.
-    assert entry.data == {"key_hash": hash_key(KEY), "mac": MAC}
+    # Only the button_id is written before the computer or the user does something.
+    assert stored(entry) == {"key_hash": hash_key(KEY), "mac": MAC}
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.MENU
     assert result["menu_options"] == ["pair_again", "add_system"]
@@ -743,7 +744,12 @@ async def test_pairing_table(
     """One system gets the key, the others keep theirs and their connection."""
     await setup(hass, dual_boot)
     registry = er.async_get(hass)
-    entities = er.async_entries_for_config_entry(registry, dual_boot.entry_id)
+
+    def entities() -> dict[str, str]:
+        entries = er.async_entries_for_config_entry(registry, dual_boot.entry_id)
+        return {entity.unique_id: entity.entity_id for entity in entries}
+
+    before = entities()
     coordinator = dual_boot.runtime_data
     websocket = await agent.connect(connected)
 
@@ -785,7 +791,8 @@ async def test_pairing_table(
     assert dual_boot.runtime_data is coordinator
     assert dual_boot.title == "my-pc"
     assert dual_boot.data["mac"] == MAC
-    assert er.async_entries_for_config_entry(registry, dual_boot.entry_id) == entities
+    # A new system has no button until its operating system is known.
+    assert entities() == before
 
 
 @pytest.mark.parametrize("step", ["pair_again", "add_system", "reauth"])
@@ -856,7 +863,7 @@ async def test_no_key_left_meanwhile(
     await agent.bye("unpaired")
     key = await agent.pair(code, agent_id=agent_id)
     assert entry.unique_id == agent_id
-    assert entry.data == {
+    assert stored(entry) == {
         "key_hash": hash_key(key),
         "hostname": "my-pc",
         "mac": MAC,
@@ -953,7 +960,7 @@ async def test_remove_system(
         else (AGENT_ID, KEY, "Debian GNU/Linux", WINDOWS_KEY)
     )
     assert dual_boot.unique_id == left
-    assert dual_boot.data == {
+    assert stored(dual_boot) == {
         "key_hash": hash_key(key),
         "hostname": "my-pc",
         "os": system,

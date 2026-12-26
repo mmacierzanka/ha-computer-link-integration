@@ -2,11 +2,13 @@
 
 import asyncio
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 import itertools
 import logging
+import re
 from typing import Any, override
 
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -23,12 +25,14 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
     CONF_AGENT_ID,
+    CONF_BOOT_ENTRY,
     CONF_HOSTNAME,
     CONF_KEY_HASH,
     CONF_OS,
@@ -46,10 +50,18 @@ from .notifications import (
 from .protocol import (
     CLOSE_PROTOCOL_ERROR,
     CLOSE_REPLACED,
+    HASH_PATTERN,
     ProtocolError,
     parse_message,
 )
-from .systems import async_remove_system, async_set_systems, get_systems, has_key
+from .systems import (
+    async_remove_system,
+    async_set_systems,
+    find_system,
+    get_systems,
+    has_key,
+    restart_names,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,11 +73,13 @@ RESULT_TIMEOUT = 10
 RESTART_EXTRA_TIME = 90
 # As when pairing.
 MAX_HOSTNAME = 64
+MAX_OTHER_SYSTEMS = 32
 
 COMMAND_ERRORS = {
     "blocked",
     "internal",
     "lock_unconfirmed",
+    "no_boot_entry",
     "no_session",
     "not_shown",
     "unknown_action",
@@ -73,7 +87,15 @@ COMMAND_ERRORS = {
     "unlock_unconfirmed",
 }
 
+# Those with a repair issue of their own.
+RESTART_INTO_ERRORS = {"blocked", "boot_next_failed", "no_boot_entry"}
+
 type AgentConfigEntry = ConfigEntry[AgentCoordinator]
+
+
+def _plain(text: str) -> str:
+    """Return the text of an error from the computer in one short line."""
+    return " ".join(text.split())[:200]
 
 
 class NoAnswerError(HomeAssistantError):
@@ -96,6 +118,10 @@ class AgentState:
     locked: bool | None = None  # None when there is nothing to lock.
     can_unlock: bool = False  # Whether the user allowed it on the computer.
     asleep: bool = False
+    # The agent_id of the systems that the running one can start.
+    restart_targets: tuple[str, ...] = ()
+    # Why the last restart into another system didn't come, until the next status.
+    restart_into_error: dict[str, str] | None = None
 
 
 class Connection:
@@ -106,6 +132,7 @@ class Connection:
         self.websocket = websocket
         self.key_hash = key_hash
         self.ready = False
+        self.hello: dict[str, Any] | None = None  # The last one sent.
         self.command_ids = itertools.count(1)
         # The result is None when the connection is lost.
         self.commands: dict[int, asyncio.Future[dict[str, Any] | None]] = {}
@@ -148,12 +175,13 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             return websocket
 
         connection = Connection(websocket, key_hash)
-        self.async_drop_connection(CLOSE_REPLACED, b"replaced")
+        self.async_drop_connection(CLOSE_REPLACED, self._replaced_reason(key_hash))
         self._connection = connection
         failed = False
         try:
             async with asyncio.timeout(STATUS_TIMEOUT) as deadline:
-                await websocket.send_str(json_dumps(self._hello()))
+                connection.hello = self._hello(key_hash)
+                await websocket.send_str(json_dumps(connection.hello))
                 while self._connection is connection:
                     message = await websocket.receive()
                     if message.type is WSMsgType.BINARY:
@@ -180,8 +208,21 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             await websocket.close(code=CLOSE_PROTOCOL_ERROR, message=b"protocol_error")
         return websocket
 
-    def _hello(self) -> dict[str, Any]:
-        """Return the first message."""
+    def _replaced_reason(self, key_hash: str) -> bytes:
+        """Tell the old connection which other system takes over, if it is another."""
+        system = find_system(self.config_entry, key_hash)
+        if (
+            system
+            and self._connection
+            and self._connection.key_hash != key_hash
+            and re.match(HASH_PATTERN, system[CONF_AGENT_ID])
+        ):
+            return f"replaced {system[CONF_AGENT_ID]}".encode()
+        return b"replaced"
+
+    def _hello(self, key_hash: str) -> dict[str, Any]:
+        """Return the first message for the system with this key."""
+        names = restart_names(self.config_entry)
         device = dr.async_get(self.hass).async_get_device_by_identifier(
             (DOMAIN, self.config_entry.entry_id), self.config_entry.entry_id
         )
@@ -189,7 +230,30 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             "type": "hello",
             "version": self._version,
             "device_path": f"/config/devices/device/{device.id}" if device else None,
+            "systems": [
+                {
+                    "agent_id": system[CONF_AGENT_ID],
+                    "name": names[system[CONF_AGENT_ID]],
+                    "boot_entry": system.get(CONF_BOOT_ENTRY),
+                }
+                for system in get_systems(self.config_entry)
+                if system[CONF_AGENT_ID] in names and system[CONF_KEY_HASH] != key_hash
+            ][:MAX_OTHER_SYSTEMS],
         }
+
+    async def async_entry_updated(
+        self, _hass: HomeAssistant, entry: AgentConfigEntry
+    ) -> None:
+        """Show the systems as they are now, also to the connected one."""
+        self._async_update_issue()
+        self.async_update_listeners()
+        connection = self._connection
+        if connection is None or not has_key(entry, connection.key_hash):
+            return
+        if (hello := self._hello(connection.key_hash)) != connection.hello:
+            connection.hello = hello
+            with suppress(ConnectionError):
+                await connection.websocket.send_str(json_dumps(hello))
 
     @callback
     def _async_handle_message(self, connection: Connection, text: str) -> None:
@@ -225,7 +289,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
     def _async_handle_status(
         self, connection: Connection, status: dict[str, Any]
     ) -> None:
-        """Show the new state and remember the names and the MAC address."""
+        """Show the new state and remember what is stored in the entry."""
         self._async_cancel_timer()
         self._async_cancel_startup()
         self._async_cancel_restart()
@@ -239,6 +303,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 version=status["version"],
                 locked=status["locked"],
                 can_unlock=status["can_unlock"],
+                restart_targets=tuple(status["restart_targets"]),
+                restart_into_error=status["restart_into_error"],
             )
         )
         entry = self.config_entry
@@ -246,14 +312,43 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         for system in systems:
             if system.get(CONF_KEY_HASH) == connection.key_hash:
                 system[CONF_HOSTNAME] = status["hostname"][:MAX_HOSTNAME]
-                system.pop(CONF_OS, None)
-                if "os" in status:
-                    system[CONF_OS] = status["os"]
+                for key in (CONF_OS, CONF_BOOT_ENTRY):
+                    system.pop(key, None)
+                    if value := status.get(key):
+                        system[key] = value
         async_set_systems(self.hass, entry, systems)
+        self._async_update_issue()
         if status["mac"] and status["mac"] != entry.data.get(CONF_MAC):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_MAC: status["mac"]}
             )
+
+    @callback
+    def _async_update_issue(self) -> None:
+        """Tell the user why the computer didn't restart into another system."""
+        issue_id = f"restart_into_{self.config_entry.entry_id}"
+        error = self.data.restart_into_error
+        name = error and restart_names(self.config_entry).get(error["agent_id"])
+        if not error or not name:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        code = error["code"] if error["code"] in RESTART_INTO_ERRORS else "failed"
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=f"restart_into_{code}",
+            translation_placeholders={
+                "name": self.config_entry.title,
+                "system": name,
+                # Inside backticks the frontend shows it as it is.
+                "message": _plain(error["message"].strip() or error["code"]).replace(
+                    "`", "'"
+                ),
+            },
+        )
 
     @callback
     def _async_unpair(self, connection: Connection) -> None:
@@ -294,6 +389,8 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         self._async_cancel_startup()
         self._async_cancel_restart()
         self.async_drop_connection()
+        self.data = replace(self.data, restart_into_error=None)
+        self._async_update_issue()
 
     @callback
     def _async_detach(self, connection: Connection, *, at_once: bool = False) -> None:
@@ -340,6 +437,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
                 os=None,
                 locked=None,
                 can_unlock=False,
+                restart_targets=(),
             )
         )
 
@@ -445,7 +543,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key=code if code in COMMAND_ERRORS else "command_failed",
-                translation_placeholders={"message": " ".join(text.split())[:200]},
+                translation_placeholders={"message": _plain(text)},
             )
 
     @callback

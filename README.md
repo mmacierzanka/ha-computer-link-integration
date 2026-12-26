@@ -4,6 +4,7 @@ Home Assistant integration for [HA Computer Link](https://github.com/mmacierzank
 
 - **Turn on** with Wake-on-LAN.
 - **Shut down** and **restart** after a countdown that can be cancelled. At its end Windows closes programs by force, and **unsaved work is lost**.
+- **Restart into another system** of a computer with several, e.g. from Linux into Windows.
 - **Lock** the screen, and on Linux **unlock** it if you allow that on the computer.
 - **Notifications** on the computer, with a priority and buttons, in the format of the companion app.
 - **State** of the computer, also whether it is locked or asleep, and the name of its operating system.
@@ -13,7 +14,7 @@ The computer runs Linux or Windows: see the installation of the program on [Linu
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0. These versions apply to Linux. Windows needs a release of the program that contains the installer.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0. [Restarting into another system](#restarting-into-another-system) needs 0.6.0. These versions apply to Linux. Windows needs a release of the program that contains the installer.
 
 ### From the Marketplace or HACS
 
@@ -83,8 +84,22 @@ A computer with several operating systems, of which one runs at a time, can be o
 
 - If the other system already has an entry of its own, delete that entry first.
 - Waking only turns the computer on. Which system starts is up to its boot loader.
-- Two systems that run at the same time, e.g. one of them in a virtual machine, need an entry each: use **Add integration** for the second one.
+- Two systems that run at the same time, e.g. one of them in a virtual machine, need an entry each: use **Add integration** for the second one. If it is already a system of this entry, choose **Remove a system** first, otherwise it stays here.
 - After a downgrade of the integration to 0.5.0 only the first system can connect.
+
+#### Restarting into another system
+
+An entry with several systems has a button **Restart into …** for each of them, once the system has connected with version 0.5.0 of the program or newer. It restarts the computer straight into that system, after the same countdown as **Restart**. On the computer this needs:
+
+- firmware with UEFI. It doesn't work on a computer that starts in the BIOS mode.
+- version 0.6.0 of the program in the system you restart from.
+- a chosen boot entry. In the system you restart from, open the HA Computer Link settings and choose the boot entry of the other system in the tab **Systems**. Do the same in the other system if you want to come back this way.
+
+A button is available only when the system that runs now can start its system, so the button of the running system never is. The usual order of starting doesn't change, only the next start does.
+
+If the restart doesn't come at the end of the countdown, the computer stays on and a repair issue under **Settings** tells the reason.
+
+The entity ID of a button stays when the system is renamed or reinstalled. After a reinstallation choose its boot entry again.
 
 ## Entities
 
@@ -94,6 +109,7 @@ A computer with several operating systems, of which one runs at a time, can be o
 | Sensor **State** | What the computer is doing, see below. |
 | Sensor **Operating system** | The name of the system, e.g. `Debian GNU/Linux` or `Windows`. Unknown when the computer isn't connected. |
 | Button **Restart** | Starts the countdown to a restart. Available only when the computer is connected and has version 0.5.0 of the program. |
+| Buttons **Restart into …** | Start the countdown to a restart into the named system. Only for a computer with [several systems](#restarting-into-another-system). |
 | Lock **Screen lock** | Locks the screen, and unlocks it if you [allow that](#unlocking-the-screen) on the computer. Available only when the computer is connected and someone is logged in to its desktop. |
 | Button **Cancel countdown** | Cancels a shutdown or a restart. Available only during a countdown. |
 | Button **Power button** | Wakes the computer when it is off, starts the countdown when it is on. Does nothing during a countdown: it neither cancels nor extends it. |
@@ -251,6 +267,10 @@ All other fields are ignored, and so are commands for a phone, such as `command_
 
 ## Troubleshooting
 
+### A button to restart into another system is unavailable
+
+The computer must be connected, with version 0.6.0 of the program and a boot entry chosen for that system, see [Restarting into another system](#restarting-into-another-system). If the entry was deleted or changed, e.g. by an update of the boot loader, choose it again.
+
 ### The computer can't be paired or doesn't connect
 
 The settings of HA Computer Link on the computer show the reason. The most common ones:
@@ -261,7 +281,7 @@ The settings of HA Computer Link on the computer show the reason. The most commo
 - **Certificate.** The computer must trust it. Add your own CA or self-signed certificate to the system's CA list on the computer, on Windows to the trusted root authorities of the local computer, and restart the service. The certificate must be issued for the name in the address.
 - **WebSocket blocked.** A reverse proxy in front of Home Assistant must pass WebSocket connections on (the `Upgrade` and `Connection` headers).
 - **The computer is blocked.** Check `ip_bans.yaml` in Home Assistant and the rules of the proxy.
-- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new machine ID (Linux: `/etc/machine-id`, [Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#problems): `MachineGuid`), restart its service and pair it. If you added [another system](#dual-boot) to the computer, both may be running at the same time.
+- **Another computer uses the same key.** It is usually a clone of the disk. Give one of them a new machine ID (Linux: `/etc/machine-id`, [Windows](https://github.com/mmacierzanka/ha-computer-link/blob/main/docs/install-windows.md#problems): `MachineGuid`), restart its service and pair it. If you added [another system](#dual-boot) to the computer, both may be running at the same time. Then give one of them an entry of its own.
 
 ### The pairing page shows "Invalid flow specified" or keeps showing an old code
 
