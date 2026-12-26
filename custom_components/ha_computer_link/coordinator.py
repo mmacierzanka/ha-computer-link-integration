@@ -106,6 +106,19 @@ class NoAnswerError(HomeAssistantError):
         super().__init__(translation_domain=DOMAIN, translation_key=key)
 
 
+class CommandError(HomeAssistantError):
+    """The computer refused a command."""
+
+    def __init__(self, code: str, message: str) -> None:
+        """Initialize with the error code and message from the computer."""
+        self.code = code
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key=code if code in COMMAND_ERRORS else "command_failed",
+            translation_placeholders={"message": _plain(message)},
+        )
+
+
 @dataclass(frozen=True)
 class AgentState:
     """What the entities show. It outlives a short break in the connection."""
@@ -540,11 +553,7 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
             raise NoAnswerError("no_response")
         if not result["ok"]:
             code, text = result["error"]["code"], result["error"]["message"]
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key=code if code in COMMAND_ERRORS else "command_failed",
-                translation_placeholders={"message": _plain(text)},
-            )
+            raise CommandError(code, text)
 
     @callback
     def async_notify(
@@ -573,9 +582,14 @@ class AgentCoordinator(DataUpdateCoordinator[AgentState]):
         except HomeAssistantError as err:
             if not isinstance(err, NoAnswerError):
                 self._notifications.pop(notification_id, None)
-            _LOGGER.warning(
-                "Notification for %s failed: %s", self.config_entry.title, err
-            )
+            if isinstance(err, CommandError) and err.code == "notifications_disabled":
+                _LOGGER.debug(
+                    "Notifications are disabled on %s", self.config_entry.title
+                )
+            else:
+                _LOGGER.warning(
+                    "Notification for %s failed: %s", self.config_entry.title, err
+                )
 
     @callback
     def _async_handle_answer(self, notification_id: str, action: str) -> None:

@@ -42,5 +42,6 @@ The program and the integration always have the same version number, raised in b
 
 - Code, docs, examples and tests stay generic: no details of a particular developer's machine or network (host names, paths, addresses).
 - Everything in the repository is in English. UI texts are translated to English and Polish.
+- Never inflect "Home Assistant" in Polish translations.
 - Follow the current Home Assistant developer documentation and quality scale rules where they apply to custom integrations.
 - Feature branches and PRs into `main`, Conventional Commits, small and focused.
