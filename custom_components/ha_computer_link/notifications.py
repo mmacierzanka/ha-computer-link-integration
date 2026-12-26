@@ -35,7 +35,7 @@ APP_COMMANDS = {
 }
 
 # By the interruption level of the companion app for iOS.
-URGENCIES = {"passive": "low", "time-sensitive": "critical", "critical": "critical"}
+URGENCIES = {"passive": "low", "critical": "critical"}
 
 _REMOVED = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 _LINK = re.compile(r"[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]{1,1000}")
