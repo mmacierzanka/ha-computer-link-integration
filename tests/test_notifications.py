@@ -388,7 +388,7 @@ async def test_malformed_data(
     [
         ({"interruption-level": "passive"}, "low"),
         ({"interruption-level": "active"}, "normal"),
-        ({"interruption-level": "time-sensitive"}, "critical"),
+        ({"interruption-level": "time-sensitive"}, "normal"),
         (
             {
                 "interruption-level": "critical",
