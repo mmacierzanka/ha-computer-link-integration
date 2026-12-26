@@ -1,7 +1,7 @@
 """Tests for pairing and the config flows."""
 
 import asyncio
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -335,6 +335,28 @@ async def test_invalid_body(
     )
     assert response.status == 400
     assert (await response.json())["error"]["code"] == "invalid_request"
+
+
+async def test_unfinished_body(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """A body that doesn't arrive in time is a malformed request."""
+    _, code = await _add(hass)
+    finish = asyncio.Event()
+
+    async def body() -> AsyncGenerator[bytes]:
+        yield b"{"
+        await finish.wait()
+
+    with patch("custom_components.ha_computer_link.views.PAIR_REQUEST_TIMEOUT", 0.1):
+        async with asyncio.timeout(5):
+            response = await agent.client.post(
+                f"/api/{DOMAIN}/pair",
+                data=body(),
+                headers={"Content-Type": "application/json"},
+            )
+    assert response.status == 400
+    assert (await response.json())["error"]["code"] == "invalid_request"
+    finish.set()
+    await agent.pair(code)
 
 
 async def test_broken_compression(hass: HomeAssistant, agent: FakeAgent) -> None:
