@@ -167,6 +167,17 @@ async def test_example_address(
     assert result["description_placeholders"]["example"] == expected
 
 
+async def test_control_characters_in_the_host_name(
+    hass: HomeAssistant, agent: FakeAgent
+) -> None:
+    """They get neither into the entry nor into its title."""
+    flow_id, code = await _add(hass)
+    await agent.pair(code, hostname="\x00my\n-\x1b\x7f\x9fpc")
+    result = await _browser(hass, flow_id)
+    assert result["title"] == "my-pc"
+    assert result["data"]["hostname"] == "my-pc"
+
+
 async def test_add_without_the_browser(hass: HomeAssistant, agent: FakeAgent) -> None:
     """The integration adds the computer when nobody runs the last step."""
     _, code = await _add(hass)
@@ -329,6 +340,7 @@ async def test_closed_flow_has_no_code(hass: HomeAssistant, agent: FakeAgent) ->
         {"agent_id": "x" * 65},
         {"hostname": ""},
         {"hostname": "x" * 65},
+        {"hostname": "\x00\n\x7f\x9f"},
         {"hostname": ["my-pc"]},
         {"protocols": PROTOCOL},
         {"protocols": [1]},
