@@ -112,7 +112,7 @@ async def test_hello(
     [device] = dr.async_entries_for_config_entry(dr.async_get(hass), loaded.entry_id)
     assert agent.hello == {
         "type": "hello",
-        "version": "0.6.0",
+        "version": "0.6.1",
         "device_path": f"/config/devices/device/{device.id}",
         "systems": [],
     }
