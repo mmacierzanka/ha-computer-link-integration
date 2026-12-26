@@ -14,7 +14,7 @@ The computer runs Linux or Windows: see the installation of the program on [Linu
 
 ## Installation
 
-Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0. [Restarting into another system](#restarting-into-another-system) needs 0.6.0. These versions apply to Linux. Windows needs a release of the program that contains the installer.
+Requires Home Assistant 2026.10 or newer, and HA Computer Link 0.2.0 or newer on the computer. Locking the screen and showing that it is locked need 0.4.0. Restarting, notifications, unlocking the screen and the name of the operating system need 0.5.0. [Restarting into another system](#restarting-into-another-system) needs 0.6.0. These versions apply to Linux. On Windows you need version 0.6.0 of the program or newer.
 
 ### From the Marketplace or HACS
 
