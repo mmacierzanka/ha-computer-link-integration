@@ -12,9 +12,9 @@
           "remove_system": "Usuń system"
         },
         "menu_option_descriptions": {
-          "pair_again": "Po ponownej instalacji systemu, wymianie komputera lub zmianie adresu Home Assistanta.",
+          "pair_again": "Po ponownej instalacji systemu, wymianie komputera lub zmianie adresu Home Assistant.",
           "add_system": "Dla komputera z kilkoma systemami operacyjnymi, z których działa jeden naraz. Najpierw uruchom ten, który chcesz dodać.",
-          "remove_system": "Komputer zostaje w Home Assistancie z pozostałymi systemami."
+          "remove_system": "Komputer zostaje w Home Assistant z pozostałymi systemami."
         }
       },
       "pair_again": {
@@ -26,7 +26,7 @@
       },
       "remove_system": {
         "title": "Usuń system",
-        "description": "Wybrany system nie będzie mógł już łączyć się z Home Assistantem. Aby znów go używać, dodaj go nowym kodem.",
+        "description": "Wybrany system nie będzie mógł już łączyć się z Home Assistant. Aby znów go używać, dodaj go nowym kodem.",
         "data": {
           "system": "System"
         }
@@ -37,7 +37,7 @@
       }
     },
     "progress": {
-      "pair": "Na komputerze otwórz ustawienia HA Computer Link i wpisz adres tego Home Assistanta, ten sam, pod którym go otwierasz, na przykład `{example}`, oraz ten kod:\n\n# {code}\n\nKod działa raz, przez 10 minut. Nie zamykaj tego okna, dopóki komputer nie zostanie sparowany."
+      "pair": "Na komputerze otwórz ustawienia HA Computer Link i wpisz adres Home Assistant, ten sam, pod którym go otwierasz, na przykład `{example}`, oraz ten kod:\n\n# {code}\n\nKod działa raz, przez 10 minut. Nie zamykaj tego okna, dopóki komputer nie zostanie sparowany."
     },
     "error": {
       "code_expired": "Kod stracił ważność. Zatwierdź ponownie, aby dostać nowy.",
@@ -141,7 +141,7 @@
     },
     "integration_outdated": {
       "title": "Zaktualizuj integrację HA Computer Link",
-      "description": "Program na komputerze {name} jest nowszy niż ta wersja integracji, więc komputer nie może się połączyć. Zaktualizuj integrację HA Computer Link i uruchom ponownie Home Assistanta."
+      "description": "Program na komputerze {name} jest nowszy niż ta wersja integracji, więc komputer nie może się połączyć. Zaktualizuj integrację HA Computer Link i uruchom ponownie Home Assistant."
     },
     "restart_into_blocked": {
       "title": "{name}: nie udało się uruchomić systemu {system}",
@@ -162,7 +162,7 @@
   },
   "exceptions": {
     "not_connected": {
-      "message": "Komputer nie jest połączony z Home Assistantem. Jest wyłączony, uśpiony albo nie ma sieci."
+      "message": "Komputer nie jest połączony z Home Assistant. Jest wyłączony, uśpiony albo nie ma sieci."
     },
     "no_response": {
       "message": "Komputer nie potwierdził polecenia na czas. Mógł je jednak otrzymać: sprawdź za chwilę jego stan."
