@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import hmac
+import logging
 import secrets
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
@@ -25,6 +26,8 @@ from .systems import (
     get_systems,
     system_names,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 DATA_PAIRINGS: HassKey[set[Pairing]] = HassKey(DOMAIN)
 
@@ -111,7 +114,9 @@ class Pairing:
 
 
 @callback
-def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> str:
+def async_pair(
+    hass: HomeAssistant, code: str, agent_id: str, hostname: str, remote: str | None
+) -> str:
     """Use up a code and return the new key of the computer."""
     active = [
         pairing
@@ -127,6 +132,9 @@ def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> 
         if hmac.compare_digest(pairing.code.encode(), code.encode()):
             break
     else:
+        # Without an open code anyone could flood the log.
+        if active:
+            _LOGGER.warning("Wrong pairing code from %s", remote)
         for pairing in active:
             pairing.wrong_codes += 1
             if pairing.wrong_codes >= MAX_WRONG_CODES:

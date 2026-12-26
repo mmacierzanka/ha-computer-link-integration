@@ -401,6 +401,30 @@ async def test_too_many_attempts(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
+async def test_wrong_codes_are_logged(
+    hass: HomeAssistant, agent: FakeAgent, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log has the sender, never the code, and can't be flooded."""
+
+    def warnings() -> list[str]:
+        return [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "custom_components.ha_computer_link.pairing"
+        ]
+
+    flow_id, code = await _add(hass)
+    wrong = _wrong(code)
+    for _ in range(7):
+        await _error(agent, code=wrong)
+    assert warnings() == ["Wrong pairing code from 127.0.0.1"] * 5
+    assert wrong not in caplog.text
+
+    hass.config_entries.flow.async_abort(flow_id)
+    await _error(agent, code=wrong)
+    assert len(warnings()) == 5
+
+
 async def test_reason_waits_for_the_browser(
     hass: HomeAssistant, agent: FakeAgent
 ) -> None:

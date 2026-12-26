@@ -79,7 +79,11 @@ class PairView(HomeAssistantView):
             return _version_error(err)
         try:
             key = async_pair(
-                request.app[KEY_HASS], data["code"], data["agent_id"], data["hostname"]
+                request.app[KEY_HASS],
+                data["code"],
+                data["agent_id"],
+                data["hostname"],
+                request.remote,
             )
         except InvalidCode:
             return _error(
