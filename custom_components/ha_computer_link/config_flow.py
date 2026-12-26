@@ -22,6 +22,7 @@ from homeassistant.const import CONF_BROADCAST_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
@@ -77,6 +78,15 @@ def _system_schema(names: dict[str, str]) -> probatio.Schema:
             )
         }
     )
+
+
+def _example_address(hass: HomeAssistant) -> str:
+    """Return an address of this Home Assistant, a configured https:// one first."""
+    with suppress(NoURLAvailableError):
+        return get_url(hass, require_ssl=True, allow_cloud=False, allow_ip=True)
+    with suppress(NoURLAvailableError):
+        return get_url(hass)
+    return "http://homeassistant.local:8123"
 
 
 async def _async_prepare(hass: HomeAssistant) -> None:
@@ -204,7 +214,7 @@ class AgentConfigFlow(ConfigFlow, domain=DOMAIN):
                 progress_action="pair",
                 description_placeholders={
                     "code": f"{code[:4]}-{code[4:]}",
-                    "example": "http://homeassistant.local:8123",
+                    "example": _example_address(self.hass),
                 },
                 progress_task=self._progress_task,
             )

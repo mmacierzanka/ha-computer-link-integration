@@ -134,6 +134,39 @@ async def test_add(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert hass.states.get("switch.my_pc").state == "on"
 
 
+@pytest.mark.parametrize(
+    ("local_ip", "internal", "external", "expected"),
+    [
+        ("127.0.0.1", None, None, "http://homeassistant.local:8123"),
+        ("192.0.2.1", None, None, "http://192.0.2.1:8123"),
+        ("192.0.2.1", "http://ha.example.com", None, "http://ha.example.com"),
+        (
+            "192.0.2.1",
+            "http://ha.example.com:8123",
+            "https://ha.example.com",
+            "https://ha.example.com",
+        ),
+        ("192.0.2.1", "https://192.0.2.1:8123", None, "https://192.0.2.1:8123"),
+    ],
+)
+async def test_example_address(
+    hass: HomeAssistant,
+    agent: FakeAgent,
+    local_ip: str,
+    internal: str | None,
+    external: str | None,
+    expected: str,
+) -> None:
+    """The step shows an address of this Home Assistant, preferably a safe one."""
+    hass.config.api.local_ip = local_ip
+    hass.config.internal_url = internal
+    hass.config.external_url = external
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["description_placeholders"]["example"] == expected
+
+
 async def test_add_without_the_browser(hass: HomeAssistant, agent: FakeAgent) -> None:
     """The integration adds the computer when nobody runs the last step."""
     _, code = await _add(hass)
