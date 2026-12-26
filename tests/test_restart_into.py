@@ -494,7 +494,7 @@ async def test_issue(
     assert (placeholders["name"], placeholders["system"]) == ("my-pc", "Windows")
     assert placeholders["message"].startswith("the 'reason'xxx")
     assert len(placeholders["message"]) == 200
-    for language, tab in (("en", "**Systems**"), ("pl", "**Systemy**")):
+    for language, tab in (("en", "**Other systems**"), ("pl", "**Inne systemy**")):
         texts = await async_get_translations(hass, language, "issues", [DOMAIN])
         title, text = (
             texts[f"component.{DOMAIN}.issues.{key}.{part}"].format(**placeholders)
