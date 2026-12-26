@@ -89,7 +89,8 @@ class PairView(HomeAssistantView):
             return _error(
                 HTTPStatus.CONFLICT,
                 "already_paired",
-                "This computer has its own entry, the code is for another one",
+                "This computer is already in Home Assistant, pair it again with "
+                "Reconfigure in the menu of its entry",
             )
         return self.json({"key": key})
 

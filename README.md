@@ -68,9 +68,12 @@ Prefer an `https://` address. With `http://` anyone who can read the traffic in 
 |---|---|
 | The computer was disconnected in its settings | Home Assistant asks for a new pairing under **Settings**. Open the request, submit it and enter the code on the computer. With [several systems](#dual-boot) only this one is removed: choose **Reconfigure**, then **Add another system**. |
 | The system was reinstalled, or another computer takes its place | Choose **Reconfigure** in the menu of the integration entry, then **Pair again or replace a system**, and enter the code on the computer. Entities, automations and options stay. |
-| The address of Home Assistant changed | Pair again with the new address, the same way or through **Add integration**. A computer that is already known isn't added twice. |
+| The address of Home Assistant changed | Pair again with the new address, the same way. |
+| The computer was disconnected in its settings, but Home Assistant doesn't ask for a new pairing | It couldn't be reached then and still has the old key. Pair again the same way. |
 
 The previous key stops working as soon as the new code is used.
+
+A code from **Add integration** doesn't work for a computer that is still paired, so that nobody can use it to take the place of that computer.
 
 ### Dual boot
 

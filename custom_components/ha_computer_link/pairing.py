@@ -19,7 +19,12 @@ from .const import (
     CONF_KEY_HASH,
     DOMAIN,
 )
-from .systems import async_find_entry, async_set_systems, get_systems
+from .systems import (
+    async_find_entry,
+    async_set_systems,
+    get_systems,
+    system_names,
+)
 
 DATA_PAIRINGS: HassKey[set[Pairing]] = HassKey(DOMAIN)
 
@@ -46,7 +51,7 @@ class InvalidCode(PairingError):
 
 
 class AlreadyPaired(PairingError):
-    """The code is for another computer than the one that sent it."""
+    """The code can't be used for a computer that already has an entry."""
 
 
 def hash_key(key: str) -> str:
@@ -133,6 +138,9 @@ def async_pair(hass: HomeAssistant, code: str, agent_id: str, hostname: str) -> 
         if entry is not None and entry.entry_id != pairing.entry_id:
             raise AlreadyPaired
         entry = hass.config_entries.async_get_known_entry(pairing.entry_id)
+    elif entry is not None and agent_id in system_names(entry):
+        # Anyone with a code for a new computer could pretend to be this one.
+        raise AlreadyPaired
 
     key = secrets.token_urlsafe(32)
     pairing.computer = PairedComputer(
