@@ -150,6 +150,10 @@ async def test_available(
     assert states() == ["unavailable", "unavailable"]
     await agent.status(os=LINUX, restart_targets=[NEW_ID, WINDOWS_ID])
     assert states() == ["unavailable", "unknown"]
+    # The running system itself, since 0.6.4.
+    await agent.status(os=LINUX, restart_targets=[AGENT_ID, WINDOWS_ID])
+    assert states() == ["unknown", "unknown"]
+    await agent.status(os=LINUX, restart_targets=[WINDOWS_ID])
 
     # Nothing can be sent during a short interruption.
     await agent.websocket.close(code=1001)
