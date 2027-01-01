@@ -98,7 +98,7 @@ An entry with several systems has a button **Restart into …** for each of them
 - version 0.6.0 of the program in the system you restart from.
 - a chosen boot entry. In the system you restart from, open the HA Computer Link settings and choose the boot entry of the other system in the tab **Other systems**. Do the same in the other system if you want to come back this way.
 
-A button is available only when the system that runs now can start its system, so the button of the running system never is. The usual order of starting doesn't change, only the next start does.
+A button is available only when the system that runs now can start its system. From version 0.6.4 of the program this includes the running system itself: choose its boot entry in the same tab, and its button restarts the computer back into it, also when another system is first in the boot order. **Restart** always follows that order. The usual order of starting doesn't change, only the next start does.
 
 If the restart doesn't come at the end of the countdown, the computer stays on and a repair issue under **Settings** tells the reason.
 
